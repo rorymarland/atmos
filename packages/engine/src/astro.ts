@@ -15,6 +15,8 @@ import {
 export interface SkyState {
   /** Sun altitude, degrees (negative below the horizon). */
   sunAltDeg: number;
+  /** Sun azimuth, degrees from north. */
+  sunAzDeg: number;
   /** Moon altitude, degrees. */
   moonAltDeg: number;
   /** Lit fraction of the moon's disc, 0 to 1. */
@@ -34,6 +36,12 @@ function altitude(body: Body, date: Date, obs: Observer): number {
   return Horizon(date, obs, eq.ra, eq.dec, 'normal').altitude;
 }
 
+function position(body: Body, date: Date, obs: Observer): { alt: number; az: number } {
+  const eq = Equator(body, date, obs, true, true);
+  const h = Horizon(date, obs, eq.ra, eq.dec, 'normal');
+  return { alt: h.altitude, az: h.azimuth };
+}
+
 /** The sky at one instant and place. Cached to the hour and 0.1°. */
 export function skyAt(time: number, lat: number, lon: number): SkyState {
   const key = `${time},${lat.toFixed(1)},${lon.toFixed(1)}`;
@@ -42,8 +50,10 @@ export function skyAt(time: number, lat: number, lon: number): SkyState {
   const obs = new Observer(lat, lon, 0);
   const date = new Date(time);
   const at = MakeTime(date);
+  const sun = position(Body.Sun, date, obs);
   const state: SkyState = {
-    sunAltDeg: altitude(Body.Sun, date, obs),
+    sunAltDeg: sun.alt,
+    sunAzDeg: sun.az,
     moonAltDeg: altitude(Body.Moon, date, obs),
     moonIllumination: Illumination(Body.Moon, at).phase_fraction,
     // Approximate the J2000 position as of date: precession is under 0.4° in 2026.

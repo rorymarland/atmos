@@ -34,6 +34,8 @@ export interface RunnerOptions {
   traffic?: () => TrafficGrid | null;
   /** Custom places, scored like hills. */
   places: () => CustomPlace[];
+  /** Skylines from terrain, as far as they're worked out. */
+  skylines?: () => ReadonlyMap<string, Int8Array> | undefined;
   log?: (msg: string) => void;
 }
 
@@ -80,7 +82,9 @@ export class Runner {
       this.#data = await loadSiteData(this.opts.dataUrl);
     }
     // Places change while running: add them afresh each time.
-    return withCustomPlaces(this.#data, this.opts.places());
+    const merged = withCustomPlaces(this.#data, this.opts.places());
+    const skylines = this.opts.skylines?.();
+    return skylines ? { ...merged, skylines } : merged;
   }
 
   /** The hourly check of "as soon as" alerts, plus any daily ones due. */

@@ -19,6 +19,7 @@
     hillIsOnList,
     PACE_FACTOR,
     waterName,
+    localSunTimes,
   } from '@atmos/engine';
   import { ensembleShare, type EnsembleVariable } from '@atmos/data-client';
   import { page } from '$app/state';
@@ -253,6 +254,12 @@
     return { point: { lat: hillResult?.hill.lat ?? 0, lon: hillResult?.hill.lon ?? 0 }, name: '' };
   });
   const dayStart = $derived(londonMidnight(settings.dayOffset, conditions.now));
+  /** When the sun is really on this spot, with the hills round it, once skylines are known. */
+  const localSun = $derived.by(() => {
+    const h = hillResult?.hill;
+    const sk = h ? conditions.skylines?.get(`h${h.number}`) : undefined;
+    return h && sk ? localSunTimes(sk, h.lat, h.lon, dayStart) : null;
+  });
   const clock = (ms: number) => formatClock(ms, dayStart);
   const pct = (score: number | null) => (score === null ? '–' : String(Math.round(score * 100)));
   const keyTime = (c: ConditionTrip) => {
@@ -605,7 +612,16 @@
           {#each [['Dawn', hillResult.sun.civilDawn], ['Golden hour', hillResult.sun.goldenStart], ['Sunrise', hillResult.sun.sunrise], ['Sunset', hillResult.sun.sunset], ['Blue hour', hillResult.sun.eveningBlueStart], ['Dusk', hillResult.sun.civilDusk]] as const as [label, t] (label)}
             <div><dt>{label}</dt><dd>{t ? formatTime(t) : 'none'}</dd></div>
           {/each}
+          {#if localSun}
+            <div><dt>Sun reaches it</dt><dd>{localSun.first ? formatTime(localSun.first) : 'not today'}</dd></div>
+            <div><dt>Sun leaves it</dt><dd>{localSun.last ? formatTime(localSun.last) : 'not today'}</dd></div>
+          {/if}
         </dl>
+        {#if localSun}
+          <p class="small muted">
+            {localSun.first ? 'Worked out from the terrain: when the sun is clear of the hills round it.' : 'The hills round it keep the sun off it all day.'}
+          </p>
+        {/if}
       </section>
 
       <AlignFinder hill={hillResult.hill} dayOffset={settings.dayOffset} />

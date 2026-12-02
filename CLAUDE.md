@@ -71,6 +71,12 @@
   full circle is every 0.1°, and the 70, 100 and 200 mm lenses get a 0.02° or 0.01° slice across
   the view. The land is drawn from a steepness and distance picture (`PanoramaShade`) under
   the ridgelines. It's the hot loop: keep it free of per-sample trig and allocation.
+- Skylines (`packages/engine/src/skyline.ts`): 360 values a place, fifths of a degree, worked
+  out once by the alerts service (`apps/alerts/src/skylines.ts`) from Mapterhorn (zoom 10 to
+  15 km, 9 to 50 km, 8 to 100 km) for listed hills, custom places and zone points, kept in
+  `skylines.json` and served at `/api/skylines`. The `sunOnPlace` gate (alpenglow, dramatic,
+  rainbow, Brocken) is null, so passes, without one. Bump `SKYLINE_VERSION` when the maths
+  changes. The WebP decoder's wasm ships next to the bundle.
 - Plane trails (`packages/engine/src/contrails.ts`): formation by Schmidt–Appleman, lingering
   where ECMWF's humidity (already relative to ice below −23 °C) is 90% or more, hidden by thick
   mid or high cloud. Upper air comes from `UPPER_REQUEST` (the `upper` shared feed). A

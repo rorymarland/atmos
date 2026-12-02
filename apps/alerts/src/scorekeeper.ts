@@ -201,6 +201,7 @@ export class Scorekeeper {
         horizonsFor: (id) => shared.get(id)?.horizon,
         airFor: (id) => shared.get(id)?.air,
         kp: [],
+        skylines: data.skylines,
       });
       const target = londonDay(lead, now);
       (this.state.pending[target] ??= {})[String(lead)] = this.#rows(evaluated);
@@ -268,6 +269,7 @@ export class Scorekeeper {
       modelsFor: (id) => models.get(id) ?? [],
       horizonsFor: (id) => horizons.get(id),
       kp: [],
+      skylines: data.skylines,
     });
     const happened = new Map<string, number>();
     for (const [z, p, period, v] of this.#rows(evaluated)) happened.set(`${z}|${p}|${period}`, v);

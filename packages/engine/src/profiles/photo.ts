@@ -6,7 +6,7 @@
 import { kpNeeded } from '../astro.js';
 import { freezingLevelAt } from '../vertical.js';
 import type { HourContext } from '../context.js';
-import { cloudBase, dewPointAt2m, haze, horizonClear, mean, round } from './shared.js';
+import { cloudBase, dewPointAt2m, haze, horizonClear, mean, round, sunOnPlace } from './shared.js';
 import type { FactorDefinition, ProfileDefinition } from './types.js';
 
 /** Snow usually falls to about 300 m below the freezing level. */
@@ -218,6 +218,7 @@ export const dramatic: ProfileDefinition = {
     visibility: { label: 'Visibility', unit: 'km', read: (ctx) => ({ value: visibilityKm(ctx) }) },
   },
   gates: {
+    sunOnPlace,
     totalCloud: { label: 'Total cloud', unit: 'percent', read: (ctx) => ctx.surface('cloudCover') },
   },
 };
@@ -342,6 +343,7 @@ export const alpenglow: ProfileDefinition = {
     },
   },
   gates: {
+    sunOnPlace,
     rain: { label: 'Rain', unit: 'mm', read: (ctx) => ctx.surface('precipitation') },
   },
 };
