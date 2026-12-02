@@ -182,6 +182,7 @@ profiles:
       movingSky: { weight: 1, good: 20, bad: 3 }
       visibility: { weight: 1, good: 20, bad: 5 }
     gates:
+      sunOnPlace: { min: 0 }
       totalCloud: { max: 97 }
 
   waterfalls:
@@ -240,6 +241,8 @@ profiles:
       horizonClear: { weight: 3, good: 20, bad: 70 }
       skyAbove: { weight: 1, good: 40, bad: 95 }
     gates:
+      # The sun on the summit itself, not just above a flat horizon.
+      sunOnPlace: { min: -0.3 }
       rain: { max: 0.5 }
 
   lenticular:
@@ -287,6 +290,7 @@ profiles:
       sunGap: { weight: 2, good: 25, bad: 80 }
       lightWind: { weight: 1, good: 20, bad: 45 }
     gates:
+      sunOnPlace: { min: 0 }
       summitClearance: { min: 0 }
       sunUp: { min: 1 }
 
@@ -304,6 +308,7 @@ profiles:
       sunGap: { weight: 2, good: 25, bad: 80 }
       brokenCloud: { weight: 1, band: [30, 75], zero: [5, 98] }
     gates:
+      sunOnPlace: { min: 0 }
       sunUp: { min: 1 }
       sunLowEnough: { max: 42 }
 

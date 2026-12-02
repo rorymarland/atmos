@@ -72,6 +72,11 @@ export interface Target {
   /** Position, for sun, moon and aurora geometry. Night-sky conditions need it. */
   lat?: number;
   lon?: number;
+  /**
+   * The hills' skyline seen from here: one value per degree of bearing from north, in
+   * fifths of a degree above (or below) level. Without it the horizon is taken as flat.
+   */
+  skyline?: Int8Array;
 }
 
 /** Inclusive time window, epoch ms. */

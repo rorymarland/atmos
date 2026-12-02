@@ -33,6 +33,7 @@ import {
   type WaterBody,
   type Zone,
   CUSTOM_LIST,
+  decodeSkyline,
   withPlaces,
 } from '@atmos/engine';
 import {
@@ -289,6 +290,32 @@ class Conditions {
       // No alerts container: the trail risk works from the upper air alone.
     }
   }
+  /**
+   * Skylines from terrain, worked out by the alerts container: they tell when the sun is
+   * really on a hill or in a glen. Without them the horizon is taken as flat.
+   */
+  skylines = $state.raw<ReadonlyMap<string, Int8Array> | undefined>(undefined);
+  #skylinesAt = 0;
+  #skylinesCount = 0;
+
+  /** Loads skylines at most every six hours; quietly nothing without the alerts container. */
+  async loadSkylines() {
+    if (Date.now() - this.#skylinesAt < 6 * HOUR_MS) return;
+    this.#skylinesAt = Date.now();
+    try {
+      const res = await fetch('/api/skylines', { cache: 'no-cache' });
+      if (!res.ok) return;
+      const body = (await res.json()) as { skylines: Record<string, string> };
+      const entries = Object.entries(body.skylines);
+      // Unchanged: keep the same map, so nothing is re-scored.
+      if (entries.length === this.#skylinesCount && this.skylines) return;
+      this.#skylinesCount = entries.length;
+      this.skylines = new Map(entries.map(([k, v]) => [k, decodeSkyline(v)]));
+    } catch {
+      // No alerts container: flat horizons.
+    }
+  }
+
   /** Ensembles for hills that have been opened, by family and hill number. */
   ensembles = $state.raw<Map<number, EnsembleState>>(new Map());
   metOfficeEnsembles = $state.raw<Map<number, EnsembleState>>(new Map());
@@ -541,6 +568,7 @@ class Conditions {
             .catch((e) => console.warn('Kp forecast:', e))
         : Promise.resolve();
     void this.loadTraffic();
+    void this.loadSkylines();
     try {
       const held = await this.#refreshShared();
       const direct = held ? zones.filter((z) => !held.has(z.id)) : zones;
@@ -780,6 +808,7 @@ class Conditions {
       airFor: (zoneId) => this.air.get(zoneId),
       kp: this.kp,
       memo: this.#memo,
+      skylines: this.skylines,
     }).map((e) => ({ ...e, searchOnly: addExtra && e.hill === extra }));
   });
 

@@ -2,7 +2,8 @@
  * Measurements shared by several profiles.
  */
 import type { HourContext } from '../context.js';
-import type { FactorDefinition } from './types.js';
+import type { FactorDefinition, GateDefinition } from './types.js';
+import { sunClearOf } from '../skyline.js';
 import { dewPoint, liftingCondensationHeight, saturatedLayers, type Layer } from '../met.js';
 
 /** Relative humidity at or above which a model layer is treated as cloud. */
@@ -134,5 +135,19 @@ export const haze: FactorDefinition = {
             ? 'very clean air'
             : undefined;
     return { value: Math.round(a.aod * 100) / 100, ...(detail ? { detail } : {}) };
+  },
+};
+
+/**
+ * How far the sun stands above the hills round the place, degrees: below zero it's behind
+ * them, whatever the flat-horizon time says. Null without a skyline (then it's not judged).
+ */
+export const sunOnPlace: GateDefinition = {
+  label: 'Sun clear of the surrounding hills',
+  unit: 'degrees',
+  read: (ctx) => {
+    const sk = ctx.target.skyline;
+    if (!sk || !ctx.sky) return null;
+    return Math.round(sunClearOf(sk, ctx.sky.sunAltDeg, ctx.sky.sunAzDeg) * 10) / 10;
   },
 };

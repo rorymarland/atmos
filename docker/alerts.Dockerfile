@@ -15,7 +15,7 @@ RUN pnpm bundle:alerts
 
 FROM node:22-alpine
 WORKDIR /app
-COPY --from=build /src/apps/alerts/dist/alerts.mjs /app/alerts.mjs
+COPY --from=build /src/apps/alerts/dist/alerts.mjs /src/apps/alerts/dist/webp_dec.wasm /app/
 # alerts.json lives here: mount a folder so alerts survive updates.
 VOLUME /data
 ENV PORT=8080 ALERTS_DATA_DIR=/data ATMOS_DATA_URL=http://atmos/data NODE_ENV=production

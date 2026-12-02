@@ -210,6 +210,13 @@
       <dd>When to leave, the drive, the walk in, and when you’ll be back.</dd>
       <dt>Hour by hour</dt>
       <dd>The forecast through the day, and the air above the valley at the best hour (where any inversion sits).</dd>
+      <dt>Sun</dt>
+      <dd>
+        Sunrise, sunset and the times around them. With the alerts service running, Atmos also works out each
+        hill’s skyline from the terrain and says when the sun really reaches it and leaves it: a glen can lose the
+        winter sun all day. Alpenglow, dramatic light, rainbows and Brocken spectres need the sun on the place, so
+        they’re a No while it’s behind the hills. Golden hour isn’t: the clouds can still catch the colour.
+      </dd>
       <dt>Line it up</dt>
       <dd>Where to stand for the sun or moon to sit on the summit: see <a href="#line-up">below</a>.</dd>
       <dt>Alert me</dt>

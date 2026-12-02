@@ -5,7 +5,7 @@
  */
 import { freezingLevelAt } from '../vertical.js';
 import type { HourContext } from '../context.js';
-import { clearanceAboveCloud, cloudSea, horizonClear, round } from './shared.js';
+import { clearanceAboveCloud, cloudSea, horizonClear, round, sunOnPlace } from './shared.js';
 import type { FactorDefinition, GateDefinition, ProfileDefinition } from './types.js';
 
 /** Snow usually falls to about 300 m below the freezing level. */
@@ -74,6 +74,7 @@ export const brocken: ProfileDefinition = {
   gates: {
     summitClearance: { label: 'Summit above the cloud', unit: 'metres', read: clearanceAboveCloud },
     sunUp,
+    sunOnPlace,
   },
 };
 
@@ -107,6 +108,7 @@ export const rainbow: ProfileDefinition = {
   gates: {
     sunUp,
     sunLowEnough: { label: 'Sun below 42°', unit: 'degrees', read: sunAltitude },
+    sunOnPlace,
   },
 };
 

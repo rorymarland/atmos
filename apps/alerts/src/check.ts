@@ -46,6 +46,10 @@ export interface SiteData {
   waterIndex: Map<string, number>;
   /** Custom place ids to their hill numbers (see withCustomPlaces). */
   placeNumbers: Map<string, number>;
+  /** The hills in the lists (hills.json), not the search-only ones. */
+  listNumbers: Set<number>;
+  /** Skylines from terrain, once worked out (see skylines.ts). */
+  skylines?: ReadonlyMap<string, Int8Array>;
   loadedAt: number;
 }
 
@@ -91,6 +95,7 @@ export async function loadSiteData(
     waters,
     waterIndex: new Map((waters ?? []).map((w, i) => [w.id, i])),
     placeNumbers: new Map(),
+    listNumbers: new Set(hills.hills.map((h) => decodeHill(h).number)),
     loadedAt: Date.now(),
   };
 }
@@ -230,6 +235,7 @@ export async function scorePlaces(
       airFor: (id) => air.get(id),
       kp,
       memo,
+      skylines: data.skylines,
     });
     const date = londonDate(d, now);
     for (const e of evaluated) {

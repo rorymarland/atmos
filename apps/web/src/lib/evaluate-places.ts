@@ -81,6 +81,12 @@ export interface EvaluateInput {
   airFor?: (zoneId: string) => ModelForecast | undefined;
   kp: KpBin[];
   /**
+   * Skylines from terrain (`h<number>` for hills, `z<zone id>` for zones), when the alerts
+   * service has worked them out: they say when the sun is really on a place. A new map
+   * re-scores everything.
+   */
+  skylines?: ReadonlyMap<string, Int8Array>;
+  /**
    * Results kept between calls. Scoring every hill is the costly part of the app, and most
    * calls (a filter ticked, a list changed) change which hills are shown, not their scores.
    */
@@ -191,7 +197,8 @@ export function evaluatePlaces(input: EvaluateInput): EvaluatedPlace[] {
   const memo = input.memo ?? createEvaluateMemo();
   // Day boundaries and the "beyond the reliable horizon" test move by the hour, not the second.
   const hour = Math.floor(now / 3_600_000);
-  const global = [dayOffset, hour, kp, data.config, data.waters];
+  const global = [dayOffset, hour, kp, data.config, data.waters, input.skylines];
+  const skylineOf = (key: string) => input.skylines?.get(key);
   if (!sameDeps(memo.global, global)) {
     memo.global = global;
     memo.zones.clear();
@@ -234,6 +241,7 @@ export function evaluatePlaces(input: EvaluateInput): EvaluatedPlace[] {
             altitudeM: valleyM,
             lat: p.lat,
             lon: p.lon,
+            skyline: skylineOf(`z${zone.id}`),
           };
           const result = evaluateTarget(forecasts, window, target, id, data.config, zoneOpts);
           valley.push({ profileId: id, period, result, window, scope: 'valley' });
@@ -276,6 +284,7 @@ export function evaluatePlaces(input: EvaluateInput): EvaluatedPlace[] {
             altitudeM: hill.metres,
             lat: hill.lat,
             lon: hill.lon,
+            skyline: skylineOf(`h${hill.number}`),
           };
           if (id === 'walking') {
             // Scored once across the day; each part of the day gets a typical walk.

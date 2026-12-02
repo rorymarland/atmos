@@ -23,6 +23,7 @@ import { PlaceStore, placeInput } from './places';
 import { DAILY_LIMIT, FEED_IDS, Feeder, type FeedId } from './forecasts';
 import { ENSEMBLE_FAMILIES, EnsembleCache, type EnsembleFamily } from './ensembles';
 import { Scorekeeper } from './scorekeeper';
+import { SkylineBuilder, skylinePoints } from './skylines';
 import { loadSiteData, type SiteData } from './check';
 import { SAMPLE_EVERY_MS, TrafficSampler } from './traffic';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -67,7 +68,10 @@ const ensembles = new EnsembleCache({
     dailyLimit: DAILY_LIMIT,
   },
 });
+// Skylines from terrain, worked out once in the background and kept.
+const skylines = new SkylineBuilder({ dataDir: env.ALERTS_DATA_DIR ?? '/data', log });
 const runner: Runner = new Runner({
+  skylines: () => skylines.map(),
   store,
   forecasts: feeder,
   // Defined further down; only asked for when an email is written.
@@ -146,7 +150,8 @@ const scorekeeper = new Scorekeeper({
     if (!scoreData || Date.now() - scoreData.at > 6 * 3_600_000) {
       scoreData = { at: Date.now(), data: await loadSiteData(DATA_URL) };
     }
-    return scoreData.data;
+    const sk = skylines.map();
+    return sk ? { ...scoreData.data, skylines: sk } : scoreData.data;
   },
   forecastsFor: (id) => feeder.zone(id),
   budget: {
@@ -156,6 +161,14 @@ const scorekeeper = new Scorekeeper({
   },
 });
 const scoreTick = () => scorekeeper.tick().catch(() => undefined);
+// New places and hills get theirs on the next pass; a pass with nothing to do is instant.
+const skylineTick = () =>
+  runner
+    .data()
+    .then((d) => skylines.run(skylinePoints(d)))
+    .catch((e) => log(`Skylines: ${String(e)}`));
+setTimeout(skylineTick, 2 * 60_000);
+setInterval(skylineTick, 6 * 3_600_000);
 setTimeout(scoreTick, 3 * 60_000);
 setInterval(scoreTick, 60 * 60_000);
 
@@ -214,7 +227,31 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   const path = url.pathname.replace(/\/+$/, '');
   if (path === '/api/forecasts' && req.method === 'GET')
-    return send(res, 200, { ...feeder.index(), ensembles: ensembles.status() });
+    return send(res, 200, {
+      ...feeder.index(),
+      ensembles: ensembles.status(),
+      skylines: skylines.status(),
+    });
+  if (path === '/api/skylines' && req.method === 'GET') {
+    const gz = skylines.gzipped();
+    if (!gz) return send(res, 404, { error: 'Not worked out yet' });
+    const headers = {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-cache',
+      etag: gz.etag,
+      vary: 'accept-encoding',
+    };
+    if (req.headers['if-none-match'] === gz.etag) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    if (/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) {
+      res.writeHead(200, { ...headers, 'content-encoding': 'gzip' });
+      return res.end(gz.body);
+    }
+    res.writeHead(200, headers);
+    return res.end(gunzipSync(gz.body));
+  }
   if (path === '/api/scorekeeping' && req.method === 'GET')
     return send(res, 200, scorekeeper.summary());
   if (path === '/api/ensembles' && req.method === 'GET') {
