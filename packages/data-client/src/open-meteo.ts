@@ -7,6 +7,8 @@
 import type { LevelSeries, ModelForecast, Series, SurfaceSeries } from '@atmos/engine';
 
 export const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+/** Same service: past forecasts as issued, for checking Atmos against what happened. */
+export const OPEN_METEO_ARCHIVE_URL = 'https://historical-forecast-api.open-meteo.com/v1/forecast';
 /** Same service, same terms: CAMS air quality, haze and dust. */
 export const OPEN_METEO_AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 
@@ -32,8 +34,15 @@ export const SURFACE_VARIABLES: Record<keyof SurfaceSeries, string> = {
 };
 
 export interface ForecastRequest {
-  /** The weather forecast (default), or the air quality forecast (CAMS, no model choice). */
-  endpoint?: 'forecast' | 'air';
+  /**
+   * The weather forecast (default), the air quality forecast (CAMS, no model choice), or the
+   * archive of past forecasts (with `startDate` and `endDate`; `forecastDays` then just
+   * counts the days, for the call weight).
+   */
+  endpoint?: 'forecast' | 'air' | 'archive';
+  /** For the archive: the first and last day, as YYYY-MM-DD (UTC). */
+  startDate?: string;
+  endDate?: string;
   points: { lat: number; lon: number }[];
   models: string[];
   surface: (keyof SurfaceSeries)[];
@@ -99,6 +108,14 @@ export function buildForecastUrl(req: ForecastRequest): string {
     timezone: 'GMT',
     wind_speed_unit: 'kmh',
   });
+  if (req.endpoint === 'archive') {
+    if (!req.startDate || !req.endDate) throw new Error('The archive needs a start and end date');
+    params.delete('forecast_days');
+    params.delete('past_days');
+    params.set('start_date', req.startDate);
+    params.set('end_date', req.endDate);
+    return `${OPEN_METEO_ARCHIVE_URL}?${params.toString()}`;
+  }
   return `${OPEN_METEO_FORECAST_URL}?${params.toString()}`;
 }
 
