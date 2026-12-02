@@ -25,6 +25,16 @@
   </p>
   <div id="traffic"><p class="muted">Loading…</p></div>
 
+  <h2>How right has Atmos been?</h2>
+  <p>
+    Each morning the alerts service notes the verdict for one hill in every zone, for every
+    condition and the next five days. Two days after each date it scores the same hills from
+    the Met Office's archived run (the model's own best estimate at the time, not a weather
+    station) and counts how often they agree. Good for cloud, wind and temperature; it can't
+    judge colour, reflections or rainbows. Aurora and midges aren't counted.
+  </p>
+  <div id="score"><p class="muted">Loading…</p></div>
+
   <h2>Terrain detail</h2>
   <p>
     The viewer, Line it up and the walking routes use Mapterhorn's terrain tiles. This asks for one

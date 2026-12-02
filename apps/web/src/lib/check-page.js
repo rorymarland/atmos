@@ -312,9 +312,72 @@ export function startCheck(root) {
   }
   root.querySelector('#terrain-run').addEventListener('click', probeTerrain);
 
+  // ---- Keeping score: how often Atmos has been right ----
+  const scoreBox = root.querySelector('#score');
+  let profileLabels = null;
+  async function loadScore() {
+    let s;
+    try {
+      const res = await fetch('/api/scorekeeping', { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      s = await res.json();
+    } catch {
+      scoreBox.innerHTML = '<p class="muted">Needs the Atmos alerts service.</p>';
+      return;
+    }
+    if (!profileLabels) {
+      try {
+        const p = await (await fetch('/data/profiles.json')).json();
+        profileLabels = Object.fromEntries(
+          Object.entries(p.profiles ?? {}).map(([id, v]) => [id, v.label ?? id]),
+        );
+      } catch {
+        profileLabels = {};
+      }
+    }
+    const leads = ['0', '1', '2', '3', '4'];
+    const leadName = ['Today', 'Tomorrow', '2 days', '3 days', '4 days'];
+    const cell = (m) => {
+      if (!m || !m.goSaid) return '<td class="muted">–</td>';
+      const right = Math.round((m.goRight / m.goSaid) * 100);
+      const fair = Math.round((m.goFair / m.goSaid) * 100);
+      const caught = m.goHappened ? Math.round((m.goCaught / m.goHappened) * 100) : null;
+      const cls = right >= 60 ? 'ok' : right >= 40 ? '' : 'fail';
+      const title = `Said Go ${m.goSaid} times: turned out Go ${right}%, Go or Maybe ${fair}%.${caught === null ? '' : ` Of ${m.goHappened} real Go's, called ${caught}%.`}`;
+      return `<td class="${cls}" title="${title}">${right}% <span class="muted">(${m.goSaid})</span></td>`;
+    };
+    const parts = [];
+    if (!s.checkedDays) {
+      parts.push(
+        `<div class="banner">Collecting. Each morning's verdicts are checked two days later, so the first results appear then${s.waitingDays ? `: ${s.waitingDays} day${s.waitingDays === 1 ? '' : 's'} waiting` : ''}.</div>`,
+      );
+    } else {
+      parts.push(
+        `<p>${s.checkedDays} day${s.checkedDays === 1 ? '' : 's'} checked in the last month (latest ${s.lastChecked}), ${s.waitingDays} waiting. Each cell: how often a <strong>Go</strong> turned out Go, with how many Go's in brackets. Hover for more.</p>`,
+      );
+      const rowsHtml = Object.keys(s.conditions)
+        .sort((a, b) => (profileLabels[a] ?? a).localeCompare(profileLabels[b] ?? b))
+        .map(
+          (p) =>
+            `<tr><td>${profileLabels[p] ?? p}</td>${leads.map((l) => cell(s.conditions[p][l])).join('')}</tr>`,
+        )
+        .join('');
+      parts.push(
+        `<table><thead><tr><th>Condition</th>${leadName.map((n) => `<th>${n}</th>`).join('')}</tr></thead><tbody><tr><td><strong>All</strong></td>${leads.map((l) => cell(s.overall[l])).join('')}</tr>${rowsHtml}</tbody></table>`,
+      );
+    }
+    if (s.errors?.length) {
+      parts.push(
+        `<p class="muted">Recent problems: ${s.errors.map((e) => `${new Date(e.at).toLocaleString('en-GB')}: ${e.text}`).join('; ')}</p>`,
+      );
+    }
+    scoreBox.innerHTML = parts.join('');
+  }
+
   const refresh = () => {
     loadShared();
     loadTraffic();
+    loadScore();
   };
   refresh();
   const timer = setInterval(refresh, 30_000);

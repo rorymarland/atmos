@@ -22,6 +22,8 @@ import { Store } from './store';
 import { PlaceStore, placeInput } from './places';
 import { DAILY_LIMIT, FEED_IDS, Feeder, type FeedId } from './forecasts';
 import { ENSEMBLE_FAMILIES, EnsembleCache, type EnsembleFamily } from './ensembles';
+import { Scorekeeper } from './scorekeeper';
+import { loadSiteData, type SiteData } from './check';
 import { SAMPLE_EVERY_MS, TrafficSampler } from './traffic';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { Zone } from '@atmos/engine';
@@ -135,6 +137,28 @@ if (traffic) {
   setInterval(sample, SAMPLE_EVERY_MS);
 }
 
+// Keeping score: this morning's verdicts logged once a day, each date checked against the
+// archive two days later. Hourly; the site data is reloaded every six hours.
+let scoreData: { at: number; data: SiteData } | null = null;
+const scorekeeper = new Scorekeeper({
+  dataDir: env.ALERTS_DATA_DIR ?? '/data',
+  data: async () => {
+    if (!scoreData || Date.now() - scoreData.at > 6 * 3_600_000) {
+      scoreData = { at: Date.now(), data: await loadSiteData(DATA_URL) };
+    }
+    return scoreData.data;
+  },
+  forecastsFor: (id) => feeder.zone(id),
+  budget: {
+    spentToday: () => feeder.spentToday(),
+    spend: (w) => feeder.spend(w),
+    dailyLimit: DAILY_LIMIT,
+  },
+});
+const scoreTick = () => scorekeeper.tick().catch(() => undefined);
+setTimeout(scoreTick, 3 * 60_000);
+setInterval(scoreTick, 60 * 60_000);
+
 // Shared forecasts: a pass every five minutes (most do nothing), and one at start.
 const feedTick = () => feeder.tick().catch(() => undefined);
 setTimeout(feedTick, 5_000);
@@ -191,6 +215,8 @@ const server = createServer(async (req, res) => {
   const path = url.pathname.replace(/\/+$/, '');
   if (path === '/api/forecasts' && req.method === 'GET')
     return send(res, 200, { ...feeder.index(), ensembles: ensembles.status() });
+  if (path === '/api/scorekeeping' && req.method === 'GET')
+    return send(res, 200, scorekeeper.summary());
   if (path === '/api/ensembles' && req.method === 'GET') {
     const family = url.searchParams.get('family') as EnsembleFamily;
     const lat = Number(url.searchParams.get('lat'));

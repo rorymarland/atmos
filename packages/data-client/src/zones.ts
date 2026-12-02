@@ -89,6 +89,44 @@ export const AIR_REQUEST: Omit<ForecastRequest, 'points'> = {
   pastDays: 0,
 };
 
+/**
+ * What actually happened, for checking Atmos: the Met Office's 2 km model as archived run by
+ * run (each hour from the freshest run, so close to an analysis), with the zone forecast's
+ * variables. Precipitation probability isn't archived, so it's left out.
+ */
+export function archiveRequest(
+  startDate: string,
+  endDate: string,
+): Omit<ForecastRequest, 'points'> {
+  const days = Math.round((Date.parse(endDate) - Date.parse(startDate)) / 86_400_000) + 1;
+  return {
+    ...ZONE_REQUEST,
+    endpoint: 'archive',
+    models: ['ukmo_seamless'],
+    surface: ZONE_REQUEST.surface.filter((v) => v !== 'precipitationProbability'),
+    forecastDays: days,
+    pastDays: 0,
+    startDate,
+    endDate,
+  };
+}
+
+/** The same for the sunrise and sunset horizon points. */
+export function archiveHorizonRequest(
+  startDate: string,
+  endDate: string,
+): Omit<ForecastRequest, 'points'> {
+  const days = Math.round((Date.parse(endDate) - Date.parse(startDate)) / 86_400_000) + 1;
+  return {
+    ...HORIZON_REQUEST,
+    endpoint: 'archive',
+    forecastDays: days,
+    pastDays: 0,
+    startDate,
+    endDate,
+  };
+}
+
 /** Anything with an id and a point to forecast: a zone, or a horizon point. */
 export interface ForecastSite {
   id: string;
