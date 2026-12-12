@@ -37,8 +37,12 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -yq osmium-tool
 
       - name: Download the UK extract
+        # A stalled download gives up and tries again rather than sitting until the job times out.
+        timeout-minutes: 25
         run: |
-          curl -fsSL -o uk.osm.pbf https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 30 --connect-timeout 30 \
+            --speed-limit 200000 --speed-time 60 \
+            -o uk.osm.pbf https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf
           osmium fileinfo -e -g header.option.osmosis_replication_timestamp uk.osm.pbf | tee stamp.txt || true
           ls -lh uk.osm.pbf
 
