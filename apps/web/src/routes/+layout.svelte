@@ -52,7 +52,7 @@
     { href: '/help', label: 'Help' },
     { href: '/about', label: 'About' },
   ]);
-  const onMap = $derived(page.url.pathname === '/');
+  const onMap = $derived(page.url.pathname === '/' || page.url.pathname === '/planes');
 </script>
 
 <div class="shell" class:on-map={onMap}>

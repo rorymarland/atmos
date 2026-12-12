@@ -159,7 +159,8 @@
     <p>
       For conditions where a clean sky matters, Atmos warns when plane trails are likely to linger, and with
       <em>Avoid plane trails</em> ticked it ranks those places and times lower. Nothing is hidden: trails are hard to
-      forecast.
+      forecast. With the alerts service running, the <a href="/planes">plane map</a> shows where and when aircraft
+      fly over the UK.
     </p>
   </section>
 

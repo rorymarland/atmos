@@ -44,7 +44,7 @@ describe('traffic sampling', () => {
         plane(56, -4, null),
       ],
     });
-    expect(p).toEqual([{ lat: 56, lon: -4 }]);
+    expect(p).toEqual([{ lat: 56, lon: -4, track: 270, altM: 11_000 }]);
     expect(cruising({ states: null })).toEqual([]);
     expect(cellOf(49.6, -8.9)).toBe(0);
     expect(cellOf(49.6, -8.4)).toBe(1);
@@ -67,6 +67,13 @@ describe('traffic sampling', () => {
     expect(sum.byHour[7]).toBe(2);
     expect(s.state.counts[7]![cellOf(56.2, -4.1)]).toBe(4);
     expect(make().summary().samples).toBe(2);
+    // The plane map: the finer grid, averaged per snapshot, and the last snapshot.
+    const m = s.map();
+    expect(m.fine.samples).toBe(2);
+    expect(m.fine.cells).toHaveLength(2);
+    expect(m.fine.cells.every(([, v]) => v === 1000)).toBe(true);
+    expect(m.last.planes).toHaveLength(2);
+    expect(m.hourly.perHour[7]![cellOf(56.2, -4.1)]).toBe(2);
   });
 
   it('says how far off using traffic for trails is', async () => {
