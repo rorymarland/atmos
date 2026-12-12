@@ -179,6 +179,7 @@ export function startCheck(root) {
       trafficBox.innerHTML = parts.join('');
       return;
     }
+    parts.push('<p><a href="/planes">See where they fly on the plane map</a></p>');
     const credits = t.creditsLeft != null ? `, ${t.creditsLeft} OpenSky credits left today` : '';
     const ukHourName = (h) =>
       new Date(Date.UTC(2026, 0, 15, h)).toLocaleTimeString('en-GB', {

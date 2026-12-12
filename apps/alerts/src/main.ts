@@ -286,6 +286,16 @@ const server = createServer(async (req, res) => {
     return traffic
       ? send(res, 200, traffic.grid())
       : send(res, 404, { error: 'Traffic sampling is off' });
+  if (path === '/api/traffic/map' && req.method === 'GET') {
+    if (!traffic) return send(res, 404, { error: 'Traffic sampling is off' });
+    const body = gzipSync(JSON.stringify(traffic.map()));
+    res.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-encoding': 'gzip',
+    });
+    return res.end(body);
+  }
   if (path === '/api/traffic' && req.method === 'GET')
     return traffic
       ? send(res, 200, traffic.summary())

@@ -26,6 +26,10 @@ export const COLS = Math.round((BOX.lonMax - BOX.lonMin) / CELL_DEG);
 /** 25,000 ft. */
 export const MIN_ALTITUDE_M = 7_620;
 export const SAMPLE_EVERY_MS = 12 * 60_000;
+/** A finer grid, all hours together, for the plane map: about 5 by 3 km. */
+export const FINE_DEG = 0.05;
+export const FINE_ROWS = Math.round((BOX.latMax - BOX.latMin) / FINE_DEG);
+export const FINE_COLS = Math.round((BOX.lonMax - BOX.lonMin) / FINE_DEG);
 
 export const OPENSKY_URL = `https://opensky-network.org/api/states/all?lamin=${BOX.latMin}&lomin=${BOX.lonMin}&lamax=${BOX.latMax}&lomax=${BOX.lonMax}`;
 
@@ -43,6 +47,12 @@ export interface TrafficState {
   lastError: string | null;
   /** OpenSky asked us to wait until then. */
   retryAt: number | null;
+  /** The plane map: aircraft counted in each fine cell, all hours, since `fineSince`. */
+  fine?: number[];
+  fineSamples?: number;
+  fineSince?: number | null;
+  /** The last snapshot's aircraft, for the plane map. */
+  last?: Plane[];
   /** Credits left today, as OpenSky last said. */
   creditsLeft: number | null;
 }
@@ -69,10 +79,27 @@ export function cellOf(lat: number, lon: number): number {
   return r * COLS + c;
 }
 
-/** Positions of aircraft at cruise height from an OpenSky /states/all reply. */
-export function cruising(body: unknown): { lat: number; lon: number }[] {
+export interface Plane {
+  lat: number;
+  lon: number;
+  /** Heading, degrees from north, when known. */
+  track: number | null;
+  /** Height, metres. */
+  altM: number;
+}
+
+/** The fine cell a position falls in, or -1 outside the box. */
+export function fineCellOf(lat: number, lon: number): number {
+  const r = Math.floor((lat - BOX.latMin) / FINE_DEG);
+  const c = Math.floor((lon - BOX.lonMin) / FINE_DEG);
+  if (r < 0 || r >= FINE_ROWS || c < 0 || c >= FINE_COLS) return -1;
+  return r * FINE_COLS + c;
+}
+
+/** Aircraft at cruise height from an OpenSky /states/all reply. */
+export function cruising(body: unknown): Plane[] {
   const states = (body as { states?: unknown[][] | null }).states ?? [];
-  const out: { lat: number; lon: number }[] = [];
+  const out: Plane[] = [];
   for (const s of states) {
     const lon = s[5];
     const lat = s[6];
@@ -82,7 +109,8 @@ export function cruising(body: unknown): { lat: number; lon: number }[] {
     const alt = typeof baro === 'number' ? baro : typeof geo === 'number' ? geo : null;
     if (typeof lat !== 'number' || typeof lon !== 'number' || onGround === true) continue;
     if (alt === null || alt < MIN_ALTITUDE_M) continue;
-    out.push({ lat, lon });
+    const track = typeof s[10] === 'number' ? Math.round(s[10]) : null;
+    out.push({ lat, lon, track, altM: Math.round(alt) });
   }
   return out;
 }
@@ -137,6 +165,15 @@ export class TrafficSampler {
         if (c >= 0) row[c] = (row[c] ?? 0) + 1;
       }
       s.samples[hour] = (s.samples[hour] ?? 0) + 1;
+      // The plane map's finer grid (begun later than the hourly one).
+      const fine = (s.fine ??= Array(FINE_ROWS * FINE_COLS).fill(0));
+      for (const p of planes) {
+        const c = fineCellOf(p.lat, p.lon);
+        if (c >= 0) fine[c] = (fine[c] ?? 0) + 1;
+      }
+      s.fineSamples = (s.fineSamples ?? 0) + 1;
+      s.fineSince ??= now;
+      s.last = planes;
       s.since ??= now;
       s.lastSampleAt = now;
       s.lastCount = planes.length;
@@ -231,6 +268,54 @@ export class TrafficSampler {
     return this.#grid;
   }
   #grid: TrafficGrid | null = null;
+
+  /**
+   * For the plane map: the hourly grid, the finer all-day grid (only cells with aircraft, as
+   * [cell, average aircraft per snapshot × 1000]) and the last snapshot's aircraft.
+   */
+  map() {
+    const s = this.state;
+    const grid = this.grid();
+    const n = s.fineSamples ?? 0;
+    const cells: [number, number][] = [];
+    if (n) {
+      s.fine?.forEach((c, i) => {
+        if (c) cells.push([i, Math.round((c / n) * 1000)]);
+      });
+    }
+    return {
+      box: BOX,
+      hourly: {
+        latMin: grid.latMin,
+        lonMin: grid.lonMin,
+        cellDeg: grid.cellDeg,
+        rows: grid.rows,
+        cols: grid.cols,
+        perHour: grid.perHour,
+        samples: s.samples,
+        since: s.since,
+      },
+      fine: {
+        latMin: BOX.latMin,
+        lonMin: BOX.lonMin,
+        cellDeg: FINE_DEG,
+        rows: FINE_ROWS,
+        cols: FINE_COLS,
+        samples: n,
+        since: s.fineSince ?? null,
+        cells,
+      },
+      last: {
+        at: s.lastSampleAt,
+        planes: (s.last ?? []).map((p) => [
+          Math.round(p.lat * 1000) / 1000,
+          Math.round(p.lon * 1000) / 1000,
+          p.track,
+          p.altM,
+        ]),
+      },
+    };
+  }
   #gridAt = 0;
 
   #load(): TrafficState {
