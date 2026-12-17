@@ -21,7 +21,7 @@
   two days later, re-scores them from the archived Met Office run (`archiveRequest`, Open-Meteo's
   Historical Forecast API) to count how often Atmos was right; shown on the check page. It also samples aircraft above 25,000 ft over the UK from
   OpenSky's anonymous API every 12 minutes (`apps/alerts/src/traffic.ts`, about 360 of its 400
-  daily credits; `ATMOS_TRAFFIC=off` stops it), used for plane trails once three weeks are in. It also keeps a finer all-day grid (0.05°) and the last snapshot for the plane map at `/planes` (`/api/traffic/map`, `apps/web/src/lib/plane-map.ts`), just for interest. It also keeps shared **custom places**; without it the web app
+  daily credits; `ATMOS_TRAFFIC=off` stops it), used for plane trails once three weeks are in. It also keeps a finer all-day grid (0.05°) and the last snapshot for the plane map at `/planes` (`/api/traffic/map`, `apps/web/src/lib/plane-map.ts`), just for interest. With `HA_HOME_LAT`, `HA_HOME_LON`, `HA_HOME_ELEVATION_M` and `HA_API_TOKEN` set, it also serves Home Assistant a forecast for home at `GET /api/ha/home` (`apps/alerts/src/home.ts`): bearer token, cache only, refreshed hourly in the background from the shared budget (24 calls a day), 404 when unset. Never return, log or save the place. It also keeps shared **custom places**; without it the web app
   keeps places in localStorage. Custom places (`packages/engine/src/places.ts`) are merged in
   with `withPlaces` by both the web app and the service: numbers from 1,000,001 (2,000,001 for
   browser-only), each with its own forecast zone appended after the generated zones. The site must keep working without it (the Alerts UI hides when

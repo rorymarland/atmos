@@ -23,6 +23,7 @@ import { PlaceStore, placeInput } from './places';
 import { DAILY_LIMIT, FEED_IDS, Feeder, type FeedId } from './forecasts';
 import { ENSEMBLE_FAMILIES, EnsembleCache, type EnsembleFamily } from './ensembles';
 import { Scorekeeper } from './scorekeeper';
+import { HomeForecast, homeConfig } from './home';
 import { SkylineBuilder, skylinePoints } from './skylines';
 import { loadSiteData, type SiteData } from './check';
 import { SAMPLE_EVERY_MS, TrafficSampler } from './traffic';
@@ -173,6 +174,28 @@ setTimeout(scoreTick, 3 * 60_000);
 setInterval(scoreTick, 60 * 60_000);
 
 // Shared forecasts: a pass every five minutes (most do nothing), and one at start.
+// Home Assistant's forecast for home: only with all four HA_ settings in .env.
+const homeSettings = homeConfig(env);
+const home = homeSettings
+  ? new HomeForecast({
+      config: homeSettings,
+      dataDir: env.ALERTS_DATA_DIR ?? '/data',
+      budget: {
+        spentToday: () => feeder.spentToday(),
+        spend: (w) => feeder.spend(w),
+        limit: DAILY_LIMIT,
+      },
+      log,
+    })
+  : null;
+if (home) {
+  // Refreshes once an hour at most; checking every five minutes keeps it close to that.
+  const homeTick = () => home.refresh().catch(() => undefined);
+  setTimeout(homeTick, 20_000);
+  setInterval(homeTick, 5 * 60_000);
+  log('Home Assistant forecast: on');
+}
+
 const feedTick = () => feeder.tick().catch(() => undefined);
 setTimeout(feedTick, 5_000);
 setInterval(feedTick, 5 * 60_000);
@@ -231,7 +254,16 @@ const server = createServer(async (req, res) => {
       ...feeder.index(),
       ensembles: ensembles.status(),
       skylines: skylines.status(),
+      home: home ? home.status() : null,
     });
+  if (path === '/api/ha/home') {
+    if (!home) return send(res, 404, { error: 'Not found' });
+    if (req.method !== 'GET') return send(res, 405, { error: 'GET only' });
+    const r = home.reply(req.headers.authorization);
+    if (r.headers) for (const [k, v] of Object.entries(r.headers)) res.setHeader(k, v);
+    res.setHeader('cache-control', 'no-store');
+    return send(res, r.status, r.body);
+  }
   if (path === '/api/skylines' && req.method === 'GET') {
     const gz = skylines.gzipped();
     if (!gz) return send(res, 404, { error: 'Not worked out yet' });
