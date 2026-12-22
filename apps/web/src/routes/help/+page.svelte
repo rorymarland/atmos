@@ -273,6 +273,15 @@
   </section>
 
   {#if alerts.status}
+    <section id="week">
+      <h2>The week ahead</h2>
+      <p>
+        <a href="/week">Week</a> shows every condition against the next five days: how many hills have a Go within
+        your chosen drive of home, and the best of them. Pick a square to open that hill on that day. The server works
+        it out whenever new forecasts arrive, so it’s there at once and costs nothing extra.
+      </p>
+    </section>
+
     <section id="alerts">
       <h2>Alerts</h2>
       <p>

@@ -24,6 +24,8 @@ import { DAILY_LIMIT, FEED_IDS, Feeder, type FeedId } from './forecasts';
 import { ENSEMBLE_FAMILIES, EnsembleCache, type EnsembleFamily } from './ensembles';
 import { Scorekeeper } from './scorekeeper';
 import { HomeForecast, homeConfig } from './home';
+import { Outlook } from './outlook';
+import { bestNearHome, parseBestQuery } from './ha-best';
 import { SkylineBuilder, skylinePoints } from './skylines';
 import { loadSiteData, type SiteData } from './check';
 import { SAMPLE_EVERY_MS, TrafficSampler } from './traffic';
@@ -196,7 +198,22 @@ if (home) {
   log('Home Assistant forecast: on');
 }
 
-const feedTick = () => feeder.tick().catch(() => undefined);
+// The week ahead for every listed hill and place, worked out whenever the forecasts change.
+const outlook = new Outlook({
+  data: () => runner.data(),
+  forecastsFor: (id) => feeder.zone(id),
+  version: () =>
+    Object.values(feeder.index().feeds)
+      .map((f) => f?.version)
+      .join(','),
+  log,
+});
+
+const feedTick = () =>
+  feeder
+    .tick()
+    .catch(() => undefined)
+    .then(() => outlook.refresh());
 setTimeout(feedTick, 5_000);
 setInterval(feedTick, 5 * 60_000);
 
@@ -256,6 +273,42 @@ const server = createServer(async (req, res) => {
       skylines: skylines.status(),
       home: home ? home.status() : null,
     });
+  if (path === '/api/outlook' && req.method === 'GET') {
+    const gz = outlook.gzipped();
+    if (!gz) return send(res, 503, { error: 'Not worked out yet' });
+    const headers = {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-cache',
+      etag: gz.etag,
+      vary: 'accept-encoding',
+    };
+    if (req.headers['if-none-match'] === gz.etag) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    if (/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) {
+      res.writeHead(200, { ...headers, 'content-encoding': 'gzip' });
+      return res.end(gz.body);
+    }
+    res.writeHead(200, headers);
+    return res.end(gunzipSync(gz.body));
+  }
+  if (path === '/api/ha/best') {
+    if (!home || !homeSettings) return send(res, 404, { error: 'Not found' });
+    if (req.method !== 'GET') return send(res, 405, { error: 'GET only' });
+    res.setHeader('cache-control', 'no-store');
+    if (!home.authorised(req.headers.authorization)) {
+      res.setHeader('www-authenticate', 'Bearer');
+      return send(res, 401, { error: 'Unauthorised' });
+    }
+    const q = parseBestQuery(url.searchParams);
+    if ('error' in q) return send(res, 400, q);
+    const o = outlook.get();
+    if (!o) return send(res, 503, { error: 'The outlook hasn’t been worked out yet' });
+    const data = await runner.data();
+    const body = bestNearHome(o, data.hills, homeSettings, q, SITE_URL);
+    return body ? send(res, 200, body) : send(res, 503, { error: 'No outlook for that day yet' });
+  }
   if (path === '/api/ha/home') {
     if (!home) return send(res, 404, { error: 'Not found' });
     if (req.method !== 'GET') return send(res, 405, { error: 'GET only' });
