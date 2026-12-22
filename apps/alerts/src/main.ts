@@ -65,7 +65,7 @@ const feeder: Feeder = new Feeder({
 const ensembles = new EnsembleCache({
   budget: {
     spentToday: () => feeder.spentToday(),
-    spend: (w) => feeder.spend(w),
+    spend: (w) => feeder.spend(w, 'ensembles'),
     dailyLimit: DAILY_LIMIT,
   },
 });
@@ -157,7 +157,7 @@ const scorekeeper = new Scorekeeper({
   forecastsFor: (id) => feeder.zone(id),
   budget: {
     spentToday: () => feeder.spentToday(),
-    spend: (w) => feeder.spend(w),
+    spend: (w) => feeder.spend(w, 'scorekeeping'),
     dailyLimit: DAILY_LIMIT,
   },
 });
@@ -182,7 +182,7 @@ const home = homeSettings
       dataDir: env.ALERTS_DATA_DIR ?? '/data',
       budget: {
         spentToday: () => feeder.spentToday(),
-        spend: (w) => feeder.spend(w),
+        spend: (w) => feeder.spend(w, 'home'),
         limit: DAILY_LIMIT,
       },
       log,

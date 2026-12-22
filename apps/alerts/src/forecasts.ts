@@ -43,6 +43,8 @@ export interface FeedSpec {
   probeModel?: string;
   /** Never sooner than this after the last fetch. */
   minGapMs: number;
+  /** Overnight (22:00 to 05:00 London), when nobody's planning, a longer minimum gap. */
+  nightMinGapMs?: number;
   /** Fetched by now even if the probe sees nothing new (a stuck probe mustn't freeze it). */
   maxGapMs: number;
   /** Fetched only while the day's spending is under this (the extras give way first). */
@@ -51,19 +53,24 @@ export interface FeedSpec {
   sites: (zones: Zone[], now: number) => ForecastSite[];
 }
 
+/** The pressure levels ECMWF IFS publishes among ours. */
+export const ECMWF_LEVELS = [1000, 925, 850];
+
 /** The Met Office's UKV runs hourly; every two hours keeps the day's total comfortable. */
 export const FEEDS: Record<FeedId, FeedSpec> = {
   met: {
     request: { ...ZONE_REQUEST, models: ['ukmo_seamless'] },
     probeModel: 'ukmo_seamless',
     minGapMs: 2 * HOUR,
+    nightMinGapMs: 4 * HOUR,
     maxGapMs: 6 * HOUR,
     dailyCap: 9_300,
     sites: (zones) => zones,
   },
   // ECMWF runs every six hours: the probe catches each new run soon after it lands.
   ecmwf: {
-    request: { ...ZONE_REQUEST, models: ['ecmwf_ifs025'] },
+    // Only the levels ECMWF publishes: the others come back empty but still count.
+    request: { ...ZONE_REQUEST, models: ['ecmwf_ifs025'], pressureLevels: ECMWF_LEVELS },
     probeModel: 'ecmwf_ifs025',
     minGapMs: 3 * HOUR,
     maxGapMs: 12 * HOUR,
@@ -74,6 +81,7 @@ export const FEEDS: Record<FeedId, FeedSpec> = {
     request: HARMONIE_REQUEST,
     probeModel: 'knmi_harmonie_arome_europe',
     minGapMs: 3 * HOUR,
+    nightMinGapMs: 6 * HOUR,
     maxGapMs: 12 * HOUR,
     dailyCap: 8_000,
     sites: (zones) => zones,
@@ -87,10 +95,11 @@ export const FEEDS: Record<FeedId, FeedSpec> = {
     dailyCap: 8_000,
     sites: (zones) => zones,
   },
+  // Cloud towards sunrise and sunset changes slowly enough for four hours.
   horizon: {
     request: HORIZON_REQUEST,
     probeModel: 'ukmo_seamless',
-    minGapMs: 3 * HOUR,
+    minGapMs: 4 * HOUR,
     maxGapMs: 12 * HOUR,
     dailyCap: 8_000,
     sites: (zones, now) => zones.flatMap((z) => horizonSites(z, now)),
@@ -130,6 +139,8 @@ export interface FeedData {
 interface Spend {
   at: number;
   weight: number;
+  /** What it was for: a feed, "probes", or another user of the allowance. */
+  by?: string;
 }
 
 /** Open-Meteo's free allowance per IP address per day. */
@@ -163,6 +174,26 @@ export interface FeederOptions {
   log?: (msg: string) => void;
 }
 
+/** A model's probe is reused for this long: a new run is rarely worth catching sooner. */
+export const PROBE_EVERY_MS = 15 * 60_000;
+
+/** Whether it's overnight in London (22:00 to 05:00). */
+export function isNight(now: number): boolean {
+  const h = Number(
+    new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      hourCycle: 'h23',
+      timeZone: 'Europe/London',
+    }).format(now),
+  );
+  return h >= 22 || h < 5;
+}
+
+/** The minimum gap that applies now. */
+export function minGapAt(spec: FeedSpec, now: number): number {
+  return spec.nightMinGapMs && isNight(now) ? spec.nightMinGapMs : spec.minGapMs;
+}
+
 /** Whether a feed is due: never before its minimum gap, always after its maximum. */
 export function feedDue(
   spec: FeedSpec,
@@ -171,7 +202,7 @@ export function feedDue(
 ): 'no' | 'probe' | 'yes' {
   if (!last) return 'yes';
   const age = now - last.fetchedAt;
-  if (age < spec.minGapMs) return 'no';
+  if (age < minGapAt(spec, now)) return 'no';
   if (age >= spec.maxGapMs) return 'yes';
   return 'probe';
 }
@@ -225,7 +256,7 @@ export class Feeder {
         version: f.version,
         fetchedAt: f.fetchedAt,
         zones: Object.keys(f.zones).length,
-        notBefore: f.fetchedAt + spec.minGapMs,
+        notBefore: f.fetchedAt + minGapAt(spec, now),
         latestBy: f.fetchedAt + spec.maxGapMs,
         ...this.#statusOf(id),
       };
@@ -236,6 +267,7 @@ export class Feeder {
       now,
       feeds,
       spentToday: Math.round(this.spentToday()),
+      spentBy: this.spentBy(),
       dailyLimit: DAILY_LIMIT,
       budgets: Object.fromEntries(FEED_IDS.map((id) => [id, FEEDS[id].dailyCap])),
       lastCheckAt: this.#lastTickAt,
@@ -297,6 +329,18 @@ export class Feeder {
     };
   }
 
+  /** The last 24 hours' spending by what it was for, largest first. */
+  spentBy(): Record<string, number> {
+    this.spentToday();
+    const by: Record<string, number> = {};
+    for (const s of this.#spend) by[s.by ?? 'other'] = (by[s.by ?? 'other'] ?? 0) + s.weight;
+    return Object.fromEntries(
+      Object.entries(by)
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, v]) => [k, Math.round(v)]),
+    );
+  }
+
   /** Open-Meteo call-equivalents spent in the last 24 hours. */
   spentToday(): number {
     const since = this.#now() - 24 * HOUR;
@@ -329,7 +373,8 @@ export class Feeder {
           continue;
         }
         const model = spec.probeModel;
-        if (model && !probes.has(model)) probes.set(model, await this.#probe(model, zones[0]!));
+        if (model && !probes.has(model))
+          probes.set(model, await this.#probeOrRecent(model, zones[0]!));
         const reading = model ? (probes.get(model) ?? null) : null;
         // Same reading as the data we hold: no new run yet.
         if (due === 'probe' && reading !== null && reading === last?.probe) {
@@ -379,9 +424,21 @@ export class Feeder {
     }
   }
 
+  #probed = new Map<string, { at: number; reading: string | null }>();
+
+  /** A model's probe reading, reusing one from the last PROBE_EVERY_MS. */
+  async #probeOrRecent(model: string, zone: Zone): Promise<string | null> {
+    const now = this.#now();
+    const recent = this.#probed.get(model);
+    if (recent && now - recent.at < PROBE_EVERY_MS) return recent.reading;
+    const reading = await this.#probe(model, zone);
+    this.#probed.set(model, { at: now, reading });
+    return reading;
+  }
+
   async #probe(model: string, zone: Zone): Promise<string | null> {
     const req = probeRequest(model, zone.forecastPoint);
-    this.#spent(estimateCallWeight(req));
+    this.#spent(estimateCallWeight(req), 'probes');
     const res = await this.#fetch(buildForecastUrl(req));
     if (res.status === 429) {
       const said = limitReason(await res.text().catch(() => ''));
@@ -402,7 +459,10 @@ export class Feeder {
     into?: FeedData,
   ) {
     const started = this.#now();
-    this.#spent(estimateCallWeight({ ...spec.request, points: sites.map((s) => s.forecastPoint) }));
+    this.#spent(
+      estimateCallWeight({ ...spec.request, points: sites.map((s) => s.forecastPoint) }),
+      id,
+    );
     const results = await fetchZoneForecasts(sites, {
       request: spec.request,
       maxAgeMs: 0,
@@ -427,13 +487,13 @@ export class Feeder {
     );
   }
 
-  /** Records spending by something else on the same allowance (shared ensembles). */
-  spend(weight: number) {
-    this.#spent(weight);
+  /** Records spending by something else on the same allowance (ensembles, home, …). */
+  spend(weight: number, by = 'other') {
+    this.#spent(weight, by);
   }
 
-  #spent(weight: number) {
-    this.#spend.push({ at: this.#now(), weight });
+  #spent(weight: number, by?: string) {
+    this.#spend.push({ at: this.#now(), weight, ...(by ? { by } : {}) });
   }
 
   #load() {
