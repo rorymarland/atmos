@@ -87,6 +87,34 @@ describe('the outlook', () => {
     expect(s.loads()).toBe(2);
   });
 
+  it('judges only what is left of today, again each hour', async () => {
+    const s = setup();
+    s.clock.t = Date.UTC(2026, 11, 1, 12, 30);
+    await s.o.refresh();
+    const today = s.o.get()!.days[0]!;
+    for (const [id, periods] of Object.entries(today.conditions)) {
+      expect(periods['morning'], id).toBeUndefined();
+      for (const e of Object.values(periods).flat()) {
+        expect(e[4] * 1000).toBeGreaterThan(s.clock.t);
+        if (e[3] !== null) expect(e[3] * 1000).toBeGreaterThanOrEqual(Date.UTC(2026, 11, 1, 12));
+      }
+    }
+    // Tomorrow still has its morning.
+    expect(s.o.get()!.days[1]!.conditions['inversion']!['morning']).toBeDefined();
+    const before = s.o.get()!.days;
+    s.clock.t += 3_600_000;
+    await s.o.refresh();
+    expect(s.loads()).toBe(2);
+    // Same forecasts: only today is worked out again.
+    expect(s.o.get()!.days[0]).not.toBe(before[0]);
+    expect(s.o.get()!.days[1]).toBe(before[1]);
+    s.setVersion('v2');
+    s.clock.t += 3_600_000;
+    await s.o.refresh();
+    expect(s.o.get()!.days[1]).not.toBe(before[1]);
+    expect(s.o.get()!.days).toHaveLength(5);
+  });
+
   it('waits for the shared forecasts rather than fetching any', async () => {
     const s = setup(() => []);
     await s.o.refresh();

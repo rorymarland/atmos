@@ -296,7 +296,7 @@ class Conditions {
    */
   skylines = $state.raw<ReadonlyMap<string, Int8Array> | undefined>(undefined);
   #skylinesAt = 0;
-  #skylinesCount = 0;
+  #skylinesTag: string | null = null;
 
   /** Loads skylines at most every six hours; quietly nothing without the alerts container. */
   async loadSkylines() {
@@ -305,11 +305,12 @@ class Conditions {
     try {
       const res = await fetch('/api/skylines', { cache: 'no-cache' });
       if (!res.ok) return;
+      const tag = res.headers.get('etag');
+      // Unchanged: keep the same map, so nothing is re-scored.
+      if (tag && tag === this.#skylinesTag && this.skylines) return;
       const body = (await res.json()) as { skylines: Record<string, string> };
       const entries = Object.entries(body.skylines);
-      // Unchanged: keep the same map, so nothing is re-scored.
-      if (entries.length === this.#skylinesCount && this.skylines) return;
-      this.#skylinesCount = entries.length;
+      this.#skylinesTag = tag;
       this.skylines = new Map(entries.map(([k, v]) => [k, decodeSkyline(v)]));
     } catch {
       // No alerts container: flat horizons.

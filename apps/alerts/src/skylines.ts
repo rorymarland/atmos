@@ -7,6 +7,7 @@
  * It's a background job: a point at a time, in map order so neighbouring points share tiles,
  * a few tile requests at once, with a pause between points.
  */
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -40,11 +41,15 @@ const LEVELS = [
 const CACHE_TILES = 100;
 const SAVE_EVERY = 50;
 
+const spot = (p: SkylinePoint) => `${p.lat},${p.lon},${p.eyeM ?? ''}`;
+
 export type TileLoader = (z: number, x: number, y: number) => Promise<HeightTile | null>;
 
 interface Stored {
   version: number;
   skylines: Record<string, string>;
+  /** Where each was worked out for, so a place that moves is done again. */
+  at?: Record<string, string>;
 }
 
 export interface SkylineStatus {
@@ -139,7 +144,8 @@ export class SkylineBuilder {
       const body = gzipSync(
         JSON.stringify({ version: SKYLINE_VERSION, skylines: this.#store.skylines }),
       );
-      this.#gz = { body, etag: `"sk${SKYLINE_VERSION}-${n}-${body.length}"` };
+      const hash = createHash('sha256').update(body).digest('hex').slice(0, 16);
+      this.#gz = { body, etag: `"sk${SKYLINE_VERSION}-${hash}"` };
     }
     return this.#gz;
   }
@@ -152,10 +158,14 @@ export class SkylineBuilder {
     // Forget skylines for points that are gone (a deleted place, a hill dropped from the lists).
     const wanted = new Set(points.map((p) => p.key));
     for (const k of Object.keys(this.#store.skylines)) {
-      if (!wanted.has(k)) {
-        delete this.#store.skylines[k];
-        this.#gz = this.#map = null;
-      }
+      if (!wanted.has(k)) this.#forget(k);
+    }
+    const at = (this.#store.at ??= {});
+    for (const p of points) {
+      if (!this.#store.skylines[p.key]) continue;
+      // Ones from before positions were noted are taken as right.
+      at[p.key] ??= spot(p);
+      if (at[p.key] !== spot(p)) this.#forget(p.key);
     }
     this.#total = wanted.size;
     const todo = mapOrder(points.filter((p) => !this.#store.skylines[p.key]));
@@ -166,6 +176,7 @@ export class SkylineBuilder {
         try {
           const skyline = await this.#compute(p);
           this.#store.skylines[p.key] = encodeSkyline(skyline);
+          at[p.key] = spot(p);
           this.#gz = null;
           this.#map = null;
           if (++sinceSave >= SAVE_EVERY) {
@@ -186,6 +197,12 @@ export class SkylineBuilder {
       if (todo.length)
         this.#log(`Skylines: ${this.status().done} known, ${this.#failed} left for later`);
     }
+  }
+
+  #forget(key: string) {
+    delete this.#store.skylines[key];
+    delete this.#store.at?.[key];
+    this.#gz = this.#map = null;
   }
 
   async #compute(p: SkylinePoint): Promise<Int8Array> {

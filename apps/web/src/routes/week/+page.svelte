@@ -12,7 +12,13 @@
   import { PERIOD_LABELS, type Period } from '#lib/sun.ts';
   import { formatTime } from '#lib/time.ts';
 
-  type Entry = [hill: number, verdict: 0 | 1, score: number, bestAt: number | null];
+  type Entry = [
+    hill: number,
+    verdict: 0 | 1,
+    score: number,
+    bestAt: number | null,
+    until: number,
+  ];
   interface Outlook {
     generated_at: string;
     labels: Record<string, string>;
@@ -22,6 +28,7 @@
 
   let outlook = $state.raw<Outlook | null>(null);
   let failed = $state(false);
+  let now = $state(Date.now());
   let hills = $state.raw<Map<number, Pick<Hill, 'name' | 'lat' | 'lon' | 'metres'>>>(new Map());
   const saved = (k: string) => (typeof localStorage === 'undefined' ? null : localStorage.getItem(k));
   let maxMiles = $state(Number(saved('atmos.week.miles')) || 100);
@@ -75,7 +82,9 @@
         let best: Cell['best'] = null;
         let bestRank = -1;
         for (const [period, entries] of Object.entries(day.conditions[id] ?? {})) {
-          for (const [n, v, score, at] of entries) {
+          for (const [n, v, score, at, until] of entries) {
+            // That part of today is over.
+            if (until * 1000 <= now) continue;
             const r = reach(n);
             if (!r) continue;
             (v === 0 ? go : maybe).add(n);
@@ -120,6 +129,7 @@
   const shade = (go: number, top: number) => (go ? Math.min(1, Math.sqrt(go / top)) : 0);
 
   async function load() {
+    now = Date.now();
     try {
       const res = await fetch('/api/outlook', { cache: 'no-cache' });
       if (!res.ok) throw new Error(String(res.status));
