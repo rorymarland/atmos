@@ -205,6 +205,7 @@ const outlook = new Outlook({
   version: () =>
     Object.values(feeder.index().feeds)
       .map((f) => f?.version)
+      .concat(placeStore.list().map((p) => `${p.number}:${p.updatedAt}`))
       .join(','),
   log,
 });
@@ -396,10 +397,14 @@ const server = createServer(async (req, res) => {
     const id = pm[1];
     try {
       if (!id && req.method === 'GET') return send(res, 200, { places: placeStore.list() });
-      if (!id && req.method === 'POST')
-        return send(res, 201, placeStore.create(placeInput.parse(await readJson(req))));
+      if (!id && req.method === 'POST') {
+        const p = placeStore.create(placeInput.parse(await readJson(req)));
+        void skylineTick();
+        return send(res, 201, p);
+      }
       if (id && req.method === 'PUT') {
         const p = placeStore.update(id, placeInput.parse(await readJson(req)));
+        if (p) void skylineTick();
         return p ? send(res, 200, p) : send(res, 404, { error: 'No such place' });
       }
       if (id && req.method === 'DELETE') {

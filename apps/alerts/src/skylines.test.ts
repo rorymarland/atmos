@@ -46,6 +46,17 @@ describe('skylines', () => {
     expect(b2.map()!.has('zA')).toBe(false);
   });
 
+  it('works a place out again when it moves, and says the data changed', async () => {
+    const b = new SkylineBuilder({ dataDir: dir(), load: flat().load, pauseMs: 0 });
+    await b.run(pts);
+    const { etag } = b.gzipped()!;
+    await b.run(pts);
+    expect(b.gzipped()!.etag).toBe(etag);
+    await b.run([{ ...pts[0]!, eyeM: 900 }, pts[1]!]);
+    expect(b.status().done).toBe(2);
+    expect(b.gzipped()!.etag).not.toBe(etag);
+  });
+
   it('leaves points for later when tiles fail', async () => {
     const d = dir();
     const b = new SkylineBuilder({ dataDir: d, load: flat(true).load, pauseMs: 0 });

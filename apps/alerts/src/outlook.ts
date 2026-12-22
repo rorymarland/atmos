@@ -2,11 +2,11 @@
  * The outlook: every listed hill and custom place, every condition and part of the day, for
  * today and the next four days, from the shared forecasts. Worked out in the background
  * whenever the forecasts change (never on a request, never with an upstream call), and kept
- * compact: only the Go's and the best Maybes. The week-ahead page and Home Assistant's
- * "where's good" feed both read it.
+ * compact: only the Go's and Maybes. Today is judged on what's left of it, so it's worked out
+ * again each hour. The week-ahead page and Home Assistant's "where's good" feed both read it.
  */
 import { gzipSync } from 'node:zlib';
-import type { Hill, ModelForecast } from '@atmos/engine';
+import { rescoreTarget, type Hill, type ModelForecast } from '@atmos/engine';
 import {
   createEvaluateMemo,
   evaluatePlaces,
@@ -17,15 +17,25 @@ import { londonDate, type SiteData } from './check';
 export const OUTLOOK_DAYS = 5;
 /** Never left out: they're warnings, or need data this doesn't have (observed Kp). */
 const SKIP = new Set(['aurora', 'midges']);
-/** Maybes kept per condition, part of the day and day: the Go's are all kept. */
-const MAYBES_KEPT = 200;
+const HOUR = 3_600_000;
+/** A walk that should have started this long ago is too late to suggest. */
+const WALK_LATE_MS = HOUR;
 /** Worked out again at most this often, even when the forecasts change sooner. */
 const MIN_GAP_MS = 15 * 60_000;
 /** Places scored between pauses. */
-const CHUNK = 250;
+const CHUNK = 40;
 
-/** One hill's verdict: hill number, 0 Go or 1 Maybe, score 0 to 100, best hour (Unix s). */
-export type OutlookEntry = [hill: number, verdict: 0 | 1, score: number, bestAt: number | null];
+/**
+ * One hill's verdict: hill number, 0 Go or 1 Maybe, score 0 to 100, best hour and when that
+ * part of the day is over there (Unix s). Readers leave out entries that are over.
+ */
+export type OutlookEntry = [
+  hill: number,
+  verdict: 0 | 1,
+  score: number,
+  bestAt: number | null,
+  until: number,
+];
 
 export interface OutlookDay {
   date: string;
@@ -52,7 +62,7 @@ export interface OutlookOptions {
     horizon: { am?: ModelForecast; pm?: ModelForecast };
     air?: ModelForecast;
   } | null;
-  /** Changes whenever the shared forecasts do. */
+  /** Changes whenever the shared forecasts or the custom places do. */
   version: () => string;
   now?: () => number;
   log?: (msg: string) => void;
@@ -65,6 +75,8 @@ export class Outlook {
   #data: OutlookData | null = null;
   #gz: { body: Buffer; etag: string } | null = null;
   #at = 0;
+  /** What the days after today were worked out from: while it holds, only today is redone. */
+  #basis: { forecasts: string; skylines: unknown } | null = null;
   #running: Promise<void> | null = null;
 
   constructor(o: OutlookOptions) {
@@ -79,7 +91,7 @@ export class Outlook {
     if (!this.#data) return null;
     if (!this.#gz) {
       const body = gzipSync(JSON.stringify(this.#data));
-      this.#gz = { body, etag: `"ol-${this.#data.version}-${this.#at.toString(36)}"` };
+      this.#gz = { body, etag: `"ol-${this.#at.toString(36)}"` };
     }
     return this.#gz;
   }
@@ -88,9 +100,11 @@ export class Outlook {
   refresh(): Promise<void> {
     if (this.#running) return this.#running;
     const now = this.#o.now?.() ?? Date.now();
-    const version = `${this.#o.version()}|${londonDate(0, now)}`;
+    // The hour is part of it: what's left of today shrinks as the day goes on.
+    const version = `${this.#o.version()}|${Math.floor(now / HOUR)}`;
     if (this.#data?.version === version || now - this.#at < MIN_GAP_MS) return Promise.resolve();
-    this.#running = this.#build(version, now)
+    const forecasts = `${this.#o.version()}|${londonDate(0, now)}`;
+    this.#running = this.#build(version, forecasts, now)
       .catch((e) => this.#o.log?.(`Outlook: ${e instanceof Error ? e.message : String(e)}`))
       .finally(() => (this.#running = null));
     return this.#running;
@@ -118,7 +132,7 @@ export class Outlook {
     });
   }
 
-  async #build(version: string, now: number) {
+  async #build(version: string, forecasts: string, now: number) {
     const data = await this.#o.data();
     const places = new Set([...data.listNumbers, ...data.placeNumbers.values()]);
     const hills = [...data.hills.values()].filter(
@@ -129,7 +143,11 @@ export class Outlook {
     if (![...shared.values()].some((s) => s?.models.length)) return;
     const memo = createEvaluateMemo();
     const days: OutlookDay[] = [];
-    for (let d = 0; d < OUTLOOK_DAYS; d++) {
+    const later =
+      this.#basis?.forecasts === forecasts && this.#basis.skylines === data.skylines
+        ? this.#data?.days.slice(1)
+        : undefined;
+    for (let d = 0; d < (later ? 1 : OUTLOOK_DAYS); d++) {
       const evaluated: EvaluatedPlace[] = [];
       // A few hundred places at a time, letting requests through in between.
       for (let i = 0; i < hills.length; i += CHUNK) {
@@ -141,15 +159,28 @@ export class Outlook {
       for (const e of evaluated) {
         for (const c of e.conditions) {
           if (SKIP.has(c.profileId)) continue;
-          const v = c.result.verdict;
+          if (c.window.end <= now) continue;
+          if (c.profileId === 'walking' && c.window.start < now - WALK_LATE_MS) continue;
+          // Part of the way through: judge only the hours still to come.
+          const result =
+            c.window.start < now
+              ? rescoreTarget(
+                  c.result,
+                  { start: Math.floor(now / HOUR) * HOUR, end: c.window.end },
+                  data.config,
+                  { now },
+                )
+              : c.result;
+          const v = result.verdict;
           if (v !== 'go' && v !== 'maybe') continue;
-          const ref = c.result.byModel.find((m) => m.model === c.result.referenceModel);
+          const ref = result.byModel.find((m) => m.model === result.referenceModel);
           const at = ref?.keyHour?.time ?? null;
           const entry: OutlookEntry = [
             e.hill.number,
             v === 'go' ? 0 : 1,
-            Math.round((c.result.score ?? 0) * 100),
+            Math.round((result.score ?? 0) * 100),
             at === null ? null : Math.round(at / 1000),
+            Math.floor(c.window.end / 1000),
           ];
           ((v === 'go' ? go : maybe)[c.profileId] ??= {})[c.period] ??= [];
           (v === 'go' ? go : maybe)[c.profileId]![c.period]!.push(entry);
@@ -163,7 +194,7 @@ export class Outlook {
         ])) {
           const byScore = (a: OutlookEntry, b: OutlookEntry) => b[2] - a[2];
           const g = (go[p]?.[period] ?? []).sort(byScore);
-          const m = (maybe[p]?.[period] ?? []).sort(byScore).slice(0, MAYBES_KEPT);
+          const m = (maybe[p]?.[period] ?? []).sort(byScore);
           (conditions[p] ??= {})[period] = [...g, ...m];
         }
       }
@@ -171,6 +202,8 @@ export class Outlook {
       // Let requests through between days.
       await tick();
     }
+    if (later) days.push(...later);
+    this.#basis = { forecasts, skylines: data.skylines };
     const labels = Object.fromEntries(
       Object.entries(data.config.profiles)
         .filter(([id]) => !SKIP.has(id))
@@ -187,7 +220,7 @@ export class Outlook {
     this.#gz = null;
     this.#at = now;
     this.#o.log?.(
-      `Outlook: ${hills.length} places over ${OUTLOOK_DAYS} days in ${Math.round(((this.#o.now?.() ?? Date.now()) - now) / 1000)} s`,
+      `Outlook: ${hills.length} places, ${later ? 'today only' : `${OUTLOOK_DAYS} days`}, in ${Math.round(((this.#o.now?.() ?? Date.now()) - now) / 1000)} s`,
     );
   }
 }

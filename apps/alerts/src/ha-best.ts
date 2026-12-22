@@ -4,6 +4,7 @@
  * Read from the outlook only: no scoring and no upstream calls on a request.
  */
 import { estimateDrive } from '@atmos/engine';
+import { londonDate } from './check';
 import type { OutlookData } from './outlook';
 
 export interface BestQuery {
@@ -89,8 +90,11 @@ export function bestNearHome(
   home: { lat: number; lon: number },
   q: BestQuery,
   siteUrl: string,
+  now = Date.now(),
 ) {
-  const day = o.days[q.day];
+  // By date, not position: just after midnight the outlook may still be yesterday's.
+  const date = londonDate(q.day, now);
+  const day = o.days.find((d) => d.date === date);
   if (!day) return null;
   const drives = new Map<number, { miles: number; minutes: number } | null>();
   const near = (n: number) => {
@@ -115,7 +119,8 @@ export function bestNearHome(
       const seenGo = new Set<number>();
       const seenMaybe = new Set<number>();
       for (const [period, entries] of Object.entries(day.conditions[id] ?? {})) {
-        for (const [n, v, score, at] of entries) {
+        for (const [n, v, score, at, until] of entries) {
+          if (until * 1000 <= now) continue;
           const d = near(n);
           if (!d) continue;
           if (v === 0) seenGo.add(n);
@@ -167,9 +172,12 @@ export function bestNearHome(
     summary = `${when} within ${q.maxMiles} miles: ${shown.map(phrase).join('; ')}.${more ? ` Go for ${more} more condition${more === 1 ? '' : 's'} too.` : ''}`;
   } else {
     const m = conditions.filter((c) => c.best.length);
+    const maybes = conditions.filter((c) => c.maybe > 0).length;
     summary = m.length
       ? `No Go's within ${q.maxMiles} miles ${when.toLowerCase()}. Best Maybe: ${phrase(m[0]!)}.`
-      : `Nothing looking good within ${q.maxMiles} miles ${when.toLowerCase()}.`;
+      : maybes
+        ? `No Go's within ${q.maxMiles} miles ${when.toLowerCase()}, but Maybes for ${maybes} condition${maybes === 1 ? '' : 's'}.`
+        : `Nothing looking good within ${q.maxMiles} miles ${when.toLowerCase()}.`;
   }
   return {
     schema_version: 1,
