@@ -332,6 +332,16 @@ export function startCheck(root) {
   // ---- Keeping score: how often Atmos has been right ----
   const scoreBox = root.querySelector('#score');
   let profileLabels = null;
+  /** Which verdicts the score table shows: Atmos's own, or the Met Office model's alone. */
+  let scoreView = 'atmos';
+  let lastScore = null;
+  scoreBox.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-score-view]');
+    if (!b || !lastScore) return;
+    scoreView = b.dataset.scoreView;
+    renderScore(lastScore);
+  });
+
   async function loadScore() {
     let s;
     try {
@@ -342,6 +352,7 @@ export function startCheck(root) {
       scoreBox.innerHTML = '<p class="muted">Needs the Atmos alerts service.</p>';
       return;
     }
+    lastScore = s;
     if (!profileLabels) {
       try {
         const p = await (await fetch('/data/profiles.json')).json();
@@ -352,6 +363,10 @@ export function startCheck(root) {
         profileLabels = {};
       }
     }
+    renderScore(s);
+  }
+
+  function renderScore(s) {
     const leads = ['0', '1', '2', '3', '4'];
     const leadName = ['Today', 'Tomorrow', '2 days', '3 days', '4 days'];
     const cell = (m) => {
@@ -372,15 +387,49 @@ export function startCheck(root) {
       parts.push(
         `<p>${s.checkedDays} day${s.checkedDays === 1 ? '' : 's'} checked in the last month (latest ${s.lastChecked}), ${s.waitingDays} waiting. Each cell: how often a <strong>Go</strong> turned out Go, with how many Go's in brackets. Hover for more.</p>`,
       );
-      const rowsHtml = Object.keys(s.conditions)
+      const hasMet = s.overallMet && Object.keys(s.overallMet).length > 0;
+      if (hasMet) {
+        // Days ahead only: today's Met Office verdict is checked against its own model.
+        const sum = (o) => {
+          const m = { goSaid: 0, goRight: 0, goHappened: 0, goCaught: 0 };
+          for (const l of ['1', '2', '3', '4']) {
+            for (const k of Object.keys(m)) m[k] += o?.[l]?.[k] ?? 0;
+          }
+          return m;
+        };
+        const pc = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '–');
+        const a = sum(s.overall);
+        const m = sum(s.overallMet);
+        const r = (x) => (x.goSaid ? x.goRight / x.goSaid : 0);
+        const c = (x) => (x.goHappened ? x.goCaught / x.goHappened : 0);
+        const verdict =
+          r(a) >= r(m) && c(a) >= c(m)
+            ? 'Using every model helps on both counts.'
+            : r(a) >= r(m)
+              ? 'Every model makes Atmos right more often but more cautious: it misses more.'
+              : c(a) >= c(m)
+                ? 'Every model makes Atmos catch more but cry wolf more often.'
+                : 'The Met Office model alone is doing better: worth a look at the agreement rule.';
+        parts.push(
+          `<p>Tomorrow to 4 days ahead: Atmos (every model) said Go ${a.goSaid} times, right ${pc(a.goRight, a.goSaid)}, and caught ${pc(a.goCaught, a.goHappened)} of the real Go's. The Met Office model alone: ${m.goSaid} times, right ${pc(m.goRight, m.goSaid)}, caught ${pc(m.goCaught, m.goHappened)}. ${verdict}</p>
+           <div class="seg" role="radiogroup" aria-label="Whose verdicts">
+             <button type="button" role="radio" data-score-view="atmos" aria-checked="${scoreView === 'atmos'}" class="${scoreView === 'atmos' ? 'on' : ''}">Atmos</button>
+             <button type="button" role="radio" data-score-view="met" aria-checked="${scoreView === 'met'}" class="${scoreView === 'met' ? 'on' : ''}">Met Office alone</button>
+           </div>`,
+        );
+      }
+      const met = hasMet && scoreView === 'met';
+      const conds = met ? s.conditionsMet : s.conditions;
+      const all = met ? s.overallMet : s.overall;
+      const rowsHtml = Object.keys(conds)
         .sort((a, b) => (profileLabels[a] ?? a).localeCompare(profileLabels[b] ?? b))
         .map(
           (p) =>
-            `<tr><td>${profileLabels[p] ?? p}</td>${leads.map((l) => cell(s.conditions[p][l])).join('')}</tr>`,
+            `<tr><td>${profileLabels[p] ?? p}</td>${leads.map((l) => cell(conds[p][l])).join('')}</tr>`,
         )
         .join('');
       parts.push(
-        `<table><thead><tr><th>Condition</th>${leadName.map((n) => `<th>${n}</th>`).join('')}</tr></thead><tbody><tr><td><strong>All</strong></td>${leads.map((l) => cell(s.overall[l])).join('')}</tr>${rowsHtml}</tbody></table>`,
+        `<table><thead><tr><th>Condition</th>${leadName.map((n) => `<th>${n}</th>`).join('')}</tr></thead><tbody><tr><td><strong>All</strong></td>${leads.map((l) => cell(all[l])).join('')}</tr>${rowsHtml}</tbody></table>`,
       );
     }
     if (s.errors?.length) {

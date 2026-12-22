@@ -10,6 +10,11 @@
  * station, so it's good for cloud, wind and temperature questions and blind to things only a
  * camera sees (colour, reflections, rainbows). Aurora needs observed geomagnetic data and
  * midges are only ever a warning, so neither is counted.
+ *
+ * Alongside Atmos's own verdict (every model, with the agreement rule) it notes what the Met
+ * Office model alone would have said, so the two can be compared: does blending the models
+ * help or just make Atmos timid? Today's Met Office verdict is close to marking its own
+ * homework (the archive is the same model); the days ahead are the fair test.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -42,9 +47,14 @@ const CHECK_AFTER_DAYS = 2;
 const GIVE_UP_DAYS = 8;
 const DAY = 86_400_000;
 const CODES: Verdict[] = ['go', 'maybe', 'no'];
+const key = (r: Row) => `${r[0]}|${r[1]}|${r[2]}`;
 
-/** One logged verdict: zone index, condition, part of the day, verdict (0 go, 1 maybe, 2 no). */
-type Row = [zone: number, profile: string, period: string, verdict: number];
+/**
+ * One logged verdict: zone index, condition, part of the day, verdict (0 go, 1 maybe, 2 no),
+ * and the Met Office model's verdict alone (missing in rows logged before it was kept).
+ */
+type Row = [zone: number, profile: string, period: string, verdict: number, metVerdict?: number];
+const MET_MODEL = 'ukmo_seamless';
 
 /** A tally: counts[forecast][happened], each 0 go, 1 maybe, 2 no. */
 type Tally = number[][];
@@ -61,6 +71,8 @@ interface State {
   pending: Record<string, Record<string, Row[]>>;
   /** Checked dates: condition, then days ahead, then the tally. */
   results: Record<string, Record<string, Record<string, Tally>>>;
+  /** The same for the Met Office model's verdicts alone. */
+  resultsMet: Record<string, Record<string, Record<string, Tally>>>;
   /** Recent problems, newest first. */
   errors: { at: number; text: string }[];
 }
@@ -74,6 +86,9 @@ export interface ScoreSummary {
   conditions: Record<string, Record<string, Measures>>;
   /** All conditions together, per days ahead. */
   overall: Record<string, Measures>;
+  /** The same for the Met Office model alone (only dates logged with it). */
+  conditionsMet: Record<string, Record<string, Measures>>;
+  overallMet: Record<string, Measures>;
   errors: { at: number; text: string }[];
 }
 
@@ -192,19 +207,27 @@ export class Scorekeeper {
     // Wait until the shared copy holds every zone.
     if ([...shared.values()].some((s) => !s || s.models.length === 0)) return;
     for (const lead of LEADS) {
-      const evaluated = evaluatePlaces({
-        hills,
-        data: { zones, config: data.config, waters: data.waters },
-        dayOffset: lead,
-        now,
-        modelsFor: (id) => shared.get(id)?.models ?? [],
-        horizonsFor: (id) => shared.get(id)?.horizon,
-        airFor: (id) => shared.get(id)?.air,
-        kp: [],
-        skylines: data.skylines,
-      });
+      const evaluate = (only?: string) =>
+        evaluatePlaces({
+          hills,
+          data: { zones, config: data.config, waters: data.waters },
+          dayOffset: lead,
+          now,
+          modelsFor: (id) =>
+            (shared.get(id)?.models ?? []).filter((m) => !only || m.model === only),
+          horizonsFor: (id) => shared.get(id)?.horizon,
+          airFor: (id) => shared.get(id)?.air,
+          kp: [],
+          skylines: data.skylines,
+        });
+      const rows = this.#rows(evaluate());
+      const met = new Map(this.#rows(evaluate(MET_MODEL)).map((r) => [key(r), r[3]]));
+      for (const r of rows) {
+        const m = met.get(key(r));
+        if (m !== undefined) r[4] = m;
+      }
       const target = londonDay(lead, now);
-      (this.state.pending[target] ??= {})[String(lead)] = this.#rows(evaluated);
+      (this.state.pending[target] ??= {})[String(lead)] = rows;
     }
     this.state.lastLogged = today;
   }
@@ -226,6 +249,8 @@ export class Scorekeeper {
     // Keep a rolling window of results.
     const oldest = londonDay(-KEEP_DAYS, now);
     for (const d of Object.keys(this.state.results)) if (d < oldest) delete this.state.results[d];
+    for (const d of Object.keys(this.state.resultsMet))
+      if (d < oldest) delete this.state.resultsMet[d];
   }
 
   /** Checks one date against the archive. False when there isn't room in the budget today. */
@@ -272,18 +297,21 @@ export class Scorekeeper {
       skylines: data.skylines,
     });
     const happened = new Map<string, number>();
-    for (const [z, p, period, v] of this.#rows(evaluated)) happened.set(`${z}|${p}|${period}`, v);
+    for (const r of this.#rows(evaluated)) happened.set(key(r), r[3]);
 
     const result: Record<string, Record<string, Tally>> = {};
+    const resultMet: Record<string, Record<string, Tally>> = {};
     for (const [lead, rows] of Object.entries(pending)) {
-      for (const [z, p, period, said] of rows) {
-        const actual = happened.get(`${z}|${p}|${period}`);
+      for (const r of rows) {
+        const actual = happened.get(key(r));
         if (actual === undefined) continue;
-        const t = ((result[p] ??= {})[lead] ??= emptyTally());
-        t[said]![actual]!++;
+        const p = r[1];
+        ((result[p] ??= {})[lead] ??= emptyTally())[r[3]]![actual]!++;
+        if (r[4] !== undefined) ((resultMet[p] ??= {})[lead] ??= emptyTally())[r[4]]![actual]!++;
       }
     }
     this.state.results[date] = result;
+    if (Object.keys(resultMet).length) this.state.resultsMet[date] = resultMet;
     delete this.state.pending[date];
     return true;
   }
@@ -293,8 +321,6 @@ export class Scorekeeper {
     const dates = Object.keys(this.state.results)
       .filter((d) => d >= since)
       .sort();
-    const conditions: Record<string, Record<string, Measures>> = {};
-    const overall: Record<string, Measures> = {};
     const blank = (): Measures => ({
       goSaid: 0,
       goRight: 0,
@@ -309,20 +335,29 @@ export class Scorekeeper {
       m.goHappened += t[0]![0]! + t[1]![0]! + t[2]![0]!;
       m.goCaught += t[0]![0]!;
     };
-    for (const d of dates) {
-      for (const [p, leads] of Object.entries(this.state.results[d]!)) {
-        for (const [lead, t] of Object.entries(leads)) {
-          add(((conditions[p] ??= {})[lead] ??= blank()), t);
-          add((overall[lead] ??= blank()), t);
+    const tallyAll = (results: State['results']) => {
+      const conditions: Record<string, Record<string, Measures>> = {};
+      const overall: Record<string, Measures> = {};
+      for (const d of dates) {
+        for (const [p, leads] of Object.entries(results[d] ?? {})) {
+          for (const [lead, t] of Object.entries(leads)) {
+            add(((conditions[p] ??= {})[lead] ??= blank()), t);
+            add((overall[lead] ??= blank()), t);
+          }
         }
       }
-    }
+      return { conditions, overall };
+    };
+    const { conditions, overall } = tallyAll(this.state.results);
+    const met = tallyAll(this.state.resultsMet);
     return {
       checkedDays: dates.length,
       waitingDays: Object.keys(this.state.pending).length,
       lastChecked: dates[dates.length - 1] ?? null,
       conditions,
       overall,
+      conditionsMet: met.conditions,
+      overallMet: met.overall,
       errors: this.state.errors.slice(0, 5),
     };
   }
@@ -339,10 +374,11 @@ export class Scorekeeper {
         lastLogged: s.lastLogged ?? null,
         pending: s.pending ?? {},
         results: s.results ?? {},
+        resultsMet: s.resultsMet ?? {},
         errors: s.errors ?? [],
       };
     } catch {
-      return { lastLogged: null, pending: {}, results: {}, errors: [] };
+      return { lastLogged: null, pending: {}, results: {}, resultsMet: {}, errors: [] };
     }
   }
 

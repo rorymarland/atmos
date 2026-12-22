@@ -107,6 +107,27 @@
     opacity: 0.5;
     cursor: default;
   }
+  .check :global(.seg) {
+    display: inline-flex;
+    gap: 0;
+    margin: 0 0 8px;
+  }
+  .check :global(.seg button) {
+    border-radius: 0;
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--line);
+  }
+  .check :global(.seg button:first-child) {
+    border-radius: 8px 0 0 8px;
+  }
+  .check :global(.seg button:last-child) {
+    border-radius: 0 8px 8px 0;
+  }
+  .check :global(.seg button.on) {
+    background: var(--ink);
+    color: var(--surface);
+  }
   .check :global(table) {
     width: 100%;
     border-collapse: collapse;
