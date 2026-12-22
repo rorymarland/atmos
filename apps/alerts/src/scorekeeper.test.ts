@@ -45,14 +45,17 @@ const grey = (): ModelForecast =>
     ],
   });
 
-function setup(happened: () => ModelForecast) {
+function setup(
+  happened: () => ModelForecast,
+  forecast: () => ModelForecast[] = () => [inversion()],
+) {
   const clock = { t: T0 + 30 * 60_000 }; // 06:30 London on 1 December
   let spent = 0;
   let archiveCalls = 0;
   const keeper = new Scorekeeper({
     dataDir: mkdtempSync(join(tmpdir(), 'score-')),
     data: async () => data,
-    forecastsFor: () => ({ models: [inversion()], horizon: {} }),
+    forecastsFor: () => ({ models: forecast(), horizon: {} }),
     budget: { spentToday: () => spent, spend: (w) => (spent += w), dailyLimit: 10_000 },
     archive: async (sites) => {
       archiveCalls++;
@@ -111,5 +114,25 @@ describe('keeping score', () => {
     await s.keeper.tick();
     expect(s.archiveCalls()).toBe(0);
     expect(s.keeper.state.pending['2026-12-01']).toBeDefined();
+  });
+
+  it('keeps the Met Office model’s own verdicts alongside, to compare', async () => {
+    // The Met Office sees the inversion; ECMWF sees a grey day. Atmos's blend can't say Go
+    // on one model's word, but the Met Office alone does, and it turns out right.
+    const met = () => ({ ...inversion(), model: 'ukmo_seamless' });
+    const ecmwf = () => ({ ...grey(), model: 'ecmwf_ifs025' });
+    const s = setup(inversion, () => [met(), ecmwf()]);
+    await s.keeper.tick();
+    const rows = s.keeper.state.pending['2026-12-01']!['0']!;
+    expect(rows.every((r) => r[4] !== undefined)).toBe(true);
+    s.clock.t += 2 * 86_400_000;
+    await s.keeper.tick();
+    const sum = s.keeper.summary();
+    const blend = sum.conditions['inversion']!['0']!;
+    const alone = sum.conditionsMet['inversion']!['0']!;
+    expect(alone.goSaid).toBeGreaterThan(blend.goSaid);
+    expect(alone.goRight).toBe(alone.goSaid);
+    expect(alone.goCaught).toBe(alone.goHappened);
+    expect(sum.overallMet['0']!.goSaid).toBeGreaterThan(0);
   });
 });
