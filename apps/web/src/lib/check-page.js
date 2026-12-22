@@ -112,6 +112,22 @@ export function startCheck(root) {
        <div class="meter"><span class="${level}" style="width:${pct.toFixed(1)}%"></span></div>
        <p class="muted">Last look ${when(idx.lastCheckAt, now)}, next ${when(idx.nextCheckAt, now)}. It looks every 5 minutes, and pulls a feed only after its minimum gap once a new model run is out.</p>`,
     );
+    if (idx.spentBy && Object.keys(idx.spentBy).length) {
+      const names = {
+        ...FEEDS,
+        probes: 'Checking for new runs',
+        ensembles: 'Ensembles',
+        scorekeeping: 'Scorekeeping',
+        home: 'Home Assistant',
+        other: 'Other',
+      };
+      parts.push(
+        `<p class="muted">Where they went: ${Object.entries(idx.spentBy)
+          .filter(([, n]) => n > 0)
+          .map(([k, n]) => `${names[k] ?? k} ${n.toLocaleString('en-GB')}`)
+          .join(', ')}. Spending from before this was counted shows as Other.</p>`,
+      );
+    }
     if (idx.ensembles) {
       const e = idx.ensembles;
       parts.push(

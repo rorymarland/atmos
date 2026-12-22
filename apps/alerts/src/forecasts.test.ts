@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Zone } from '@atmos/engine';
-import { FEEDS, Feeder, feedDue } from './forecasts';
+import { ECMWF_LEVELS, FEEDS, Feeder, PROBE_EVERY_MS, feedDue, isNight } from './forecasts';
 
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 10, 17, 12);
@@ -79,6 +79,28 @@ describe('feedDue', () => {
     expect(feedDue(spec, { fetchedAt: T0 }, T0 + 2 * HOUR)).toBe('probe');
     expect(feedDue(spec, { fetchedAt: T0 }, T0 + 6 * HOUR)).toBe('yes');
   });
+
+  it('waits longer overnight for the Met Office and HARMONIE, London time', () => {
+    // 23:00 in December is 23:00 UTC; 23:00 in July is 22:00 UTC.
+    const winterNight = Date.UTC(2026, 11, 20, 23);
+    const summerNight = Date.UTC(2027, 6, 20, 22);
+    expect(isNight(winterNight)).toBe(true);
+    expect(isNight(summerNight)).toBe(true);
+    expect(isNight(Date.UTC(2027, 6, 20, 20, 30))).toBe(false);
+    expect(isNight(Date.UTC(2026, 11, 21, 5))).toBe(false);
+    for (const night of [winterNight, summerNight]) {
+      expect(feedDue(spec, { fetchedAt: night - 3 * HOUR }, night)).toBe('no');
+      expect(feedDue(spec, { fetchedAt: night - 4 * HOUR }, night)).toBe('probe');
+      expect(feedDue(FEEDS.harmonie, { fetchedAt: night - 5 * HOUR }, night)).toBe('no');
+      // ECMWF keeps its own gap: its runs come when they come.
+      expect(feedDue(FEEDS.ecmwf, { fetchedAt: night - 3 * HOUR }, night)).toBe('probe');
+    }
+  });
+
+  it('asks ECMWF only for the levels it publishes', () => {
+    expect(FEEDS.ecmwf.request.pressureLevels).toEqual(ECMWF_LEVELS);
+    expect(FEEDS.met.request.pressureLevels).toHaveLength(6);
+  });
 });
 
 describe('Feeder', () => {
@@ -140,6 +162,31 @@ describe('Feeder', () => {
     clock.t += 15 * 60_000;
     await feeder.tick();
     expect(om.full).toContain('ecmwf_ifs025');
+  });
+
+  it('probes each model at most once every quarter of an hour, and says where calls went', async () => {
+    const { feeder, om, clock } = setup();
+    await feeder.tick();
+    const startProbes = om.probes.length;
+    om.probes.length = 0;
+    clock.t += 2 * HOUR;
+    await feeder.tick();
+    expect(om.probes).toEqual(['ukmo_seamless']);
+    // Five minutes later the same reading stands in.
+    clock.t += 5 * 60_000;
+    await feeder.tick();
+    expect(om.probes).toEqual(['ukmo_seamless']);
+    clock.t += PROBE_EVERY_MS;
+    await feeder.tick();
+    expect(om.probes).toEqual(['ukmo_seamless', 'ukmo_seamless']);
+    feeder.spend(3, 'home');
+    const by = feeder.index().spentBy;
+    expect(by.met).toBeGreaterThan(0);
+    expect(by.probes).toBe(startProbes + 2);
+    expect(by.home).toBe(3);
+    // Each part is rounded, so the parts add up to the total give or take a call each.
+    const sum = Object.values(by).reduce((a, b) => a + b, 0);
+    expect(Math.abs(sum - feeder.index().spentToday)).toBeLessThanOrEqual(Object.keys(by).length);
   });
 
   it('refetches haze twice a day without probing for it', async () => {
