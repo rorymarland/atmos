@@ -11,22 +11,9 @@
   import { loadStaticData } from '#lib/static-data.ts';
   import { PERIOD_LABELS, type Period } from '#lib/sun.ts';
   import { formatTime } from '#lib/time.ts';
+  import type { OutlookData } from '#lib/outlook-data.ts';
 
-  type Entry = [
-    hill: number,
-    verdict: 0 | 1,
-    score: number,
-    bestAt: number | null,
-    until: number,
-  ];
-  interface Outlook {
-    generated_at: string;
-    labels: Record<string, string>;
-    places: number;
-    days: { date: string; day_offset: number; conditions: Record<string, Record<string, Entry[]>> }[];
-  }
-
-  let outlook = $state.raw<Outlook | null>(null);
+  let outlook = $state.raw<OutlookData | null>(null);
   let failed = $state(false);
   let now = $state(Date.now());
   let hills = $state.raw<Map<number, Pick<Hill, 'name' | 'lat' | 'lon' | 'metres'>>>(new Map());
@@ -133,7 +120,7 @@
     try {
       const res = await fetch('/api/outlook', { cache: 'no-cache' });
       if (!res.ok) throw new Error(String(res.status));
-      outlook = (await res.json()) as Outlook;
+      outlook = (await res.json()) as OutlookData;
       failed = false;
     } catch {
       if (!outlook) failed = true;
@@ -185,6 +172,7 @@
     {#if bestDay !== null}
       <p class="headline">
         <strong>{dayName(bestDay, outlook.days[bestDay]!.date)}</strong> has the most going on: {grid.totals[bestDay]} condition{grid.totals[bestDay] === 1 ? '' : 's'} with a Go{home ? ' in range' : ''}.
+        {#if home}<a href="/day?day={bestDay}">Plan a day out</a>.{/if}
       </p>
     {:else}
       <p class="headline">No Go’s {home ? 'in range ' : ''}all week. {home ? 'Try a longer drive, or ' : ''}{showMaybe ? '' : 'show the Maybes.'}</p>

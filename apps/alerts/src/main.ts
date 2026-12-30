@@ -25,6 +25,7 @@ import { ENSEMBLE_FAMILIES, EnsembleCache, type EnsembleFamily } from './ensembl
 import { Scorekeeper } from './scorekeeper';
 import { HomeForecast, homeConfig } from './home';
 import { Outlook } from './outlook';
+import { SaidLog, SightingStore, sightingInput } from './sightings';
 import { bestNearHome, parseBestQuery } from './ha-best';
 import { SkylineBuilder, skylinePoints } from './skylines';
 import { loadSiteData, type SiteData } from './check';
@@ -198,8 +199,19 @@ if (home) {
   log('Home Assistant forecast: on');
 }
 
+// What was said first thing each day, and what people then saw.
+const saidLog = new SaidLog(env.ALERTS_DATA_DIR ?? '/data');
+const sightings = new SightingStore(join(env.ALERTS_DATA_DIR ?? '/data', 'sightings.json'));
+
 // The week ahead for every listed hill and place, worked out whenever the forecasts change.
 const outlook = new Outlook({
+  onBuilt: (o) => {
+    try {
+      saidLog.keep(o);
+    } catch (e) {
+      log(`Couldn't keep today's verdicts: ${String(e)}`);
+    }
+  },
   data: () => runner.data(),
   forecastsFor: (id) => feeder.zone(id),
   version: () =>
@@ -391,6 +403,43 @@ const server = createServer(async (req, res) => {
     const id = fm[1] as FeedId;
     if (!FEED_IDS.includes(id)) return send(res, 404, { error: 'No such feed' });
     return sendFeed(req, res, id);
+  }
+  const sm = path.match(/^\/api\/sightings(?:\/([0-9a-f-]{36}))?$/);
+  if (sm) {
+    const id = sm[1];
+    try {
+      if (!id && req.method === 'GET') return send(res, 200, { sightings: sightings.list() });
+      if (!id && req.method === 'POST') {
+        const input = sightingInput.parse(await readJson(req));
+        const problem = SightingStore.dateProblem(input.date);
+        if (problem) return send(res, 400, { error: problem });
+        const data = await runner.data();
+        const hill = data.hills.get(input.hill);
+        const cfg = data.config.profiles[input.condition];
+        if (!hill) return send(res, 400, { error: 'Atmos doesn’t know that hill.' });
+        if (!cfg?.periods.includes(input.period))
+          return send(res, 400, { error: 'That condition isn’t judged at that time of day.' });
+        // Only listed hills and places are in the outlook: elsewhere there's no "said".
+        const scored =
+          data.listNumbers.has(hill.number) ||
+          [...data.placeNumbers.values()].includes(hill.number);
+        const said = scored
+          ? saidLog.lookup(input.date, input.hill, input.condition, input.period)
+          : null;
+        return send(res, 201, sightings.add(input, hill.name, said));
+      }
+      if (id && req.method === 'DELETE') {
+        return sightings.remove(id)
+          ? send(res, 200, {})
+          : send(res, 404, { error: 'It’s already gone.' });
+      }
+      return send(res, 405, { error: 'Not allowed' });
+    } catch (e) {
+      if (e instanceof z.ZodError || e instanceof SyntaxError)
+        return send(res, 400, { error: 'That sighting isn’t complete.' });
+      log(`Sightings: ${String(e)}`);
+      return send(res, 500, { error: 'The server couldn’t save that.' });
+    }
   }
   const pm = path.match(/^\/api\/places(?:\/([0-9a-f-]{36}))?$/);
   if (pm) {

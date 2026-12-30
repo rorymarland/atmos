@@ -47,7 +47,7 @@
   const NAV = $derived([
     { href: '/', label: 'Map' },
     { href: '/places', label: 'Places' },
-    ...(alerts.status ? [{ href: '/week', label: 'Week' }] : []),
+    ...(alerts.status ? [{ href: '/week', label: 'Week' }, { href: '/day', label: 'Day out' }] : []),
     ...(alerts.status ? [{ href: '/alerts', label: 'Alerts' }] : []),
     { href: '/settings', label: 'Settings' },
     { href: '/help', label: 'Help' },

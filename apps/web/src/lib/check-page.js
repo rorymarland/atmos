@@ -398,7 +398,8 @@ export function startCheck(root) {
           return m;
         };
         const pc = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '–');
-        const a = sum(s.overall);
+        // The same dates for both: Atmos's own record goes back further.
+        const a = sum(s.overallPaired ?? s.overall);
         const m = sum(s.overallMet);
         const r = (x) => (x.goSaid ? x.goRight / x.goSaid : 0);
         const c = (x) => (x.goHappened ? x.goCaught / x.goHappened : 0);
@@ -411,7 +412,7 @@ export function startCheck(root) {
                 ? 'Every model makes Atmos catch more but cry wolf more often.'
                 : 'The Met Office model alone is doing better: worth a look at the agreement rule.';
         parts.push(
-          `<p>Tomorrow to 4 days ahead: Atmos (every model) said Go ${a.goSaid} times, right ${pc(a.goRight, a.goSaid)}, and caught ${pc(a.goCaught, a.goHappened)} of the real Go's. The Met Office model alone: ${m.goSaid} times, right ${pc(m.goRight, m.goSaid)}, caught ${pc(m.goCaught, m.goHappened)}. ${verdict}</p>
+          `<p>Tomorrow to 4 days ahead, on the dates both were noted: Atmos (every model) said Go ${a.goSaid} times, right ${pc(a.goRight, a.goSaid)}, and caught ${pc(a.goCaught, a.goHappened)} of the real Go's. The Met Office model alone: ${m.goSaid} times, right ${pc(m.goRight, m.goSaid)}, caught ${pc(m.goCaught, m.goHappened)}. ${verdict}</p>
            <div class="seg" role="radiogroup" aria-label="Whose verdicts">
              <button type="button" role="radio" data-score-view="atmos" aria-checked="${scoreView === 'atmos'}" class="${scoreView === 'atmos' ? 'on' : ''}">Atmos</button>
              <button type="button" role="radio" data-score-view="met" aria-checked="${scoreView === 'met'}" class="${scoreView === 'met' ? 'on' : ''}">Met Office alone</button>

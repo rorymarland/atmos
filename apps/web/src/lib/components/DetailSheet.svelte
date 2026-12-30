@@ -334,6 +334,9 @@
         </div>
         {#if hillResult && alerts.status}
           <button class="alert-me small" onclick={openAlert}>Alert me</button>
+          {#if !isWater}
+            <a class="small" href="/log?hill={hillResult.hill.number}{chosen ? `&condition=${chosen.profileId}&period=${chosen.period}` : ''}">Did it happen?</a>
+          {/if}
         {/if}
         {#if hillResult}
           {#if isWater && hillWater}
