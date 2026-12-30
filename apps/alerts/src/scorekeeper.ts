@@ -89,6 +89,8 @@ export interface ScoreSummary {
   /** The same for the Met Office model alone (only dates logged with it). */
   conditionsMet: Record<string, Record<string, Measures>>;
   overallMet: Record<string, Measures>;
+  /** Atmos's own on just the dates and days ahead the Met Office alone was logged for. */
+  overallPaired: Record<string, Measures>;
   errors: { at: number; text: string }[];
 }
 
@@ -350,6 +352,15 @@ export class Scorekeeper {
     };
     const { conditions, overall } = tallyAll(this.state.results);
     const met = tallyAll(this.state.resultsMet);
+    const paired: State['results'] = {};
+    for (const [d, ps] of Object.entries(this.state.resultsMet)) {
+      for (const [p, leads] of Object.entries(ps)) {
+        for (const lead of Object.keys(leads)) {
+          const t = this.state.results[d]?.[p]?.[lead];
+          if (t) ((paired[d] ??= {})[p] ??= {})[lead] = t;
+        }
+      }
+    }
     return {
       checkedDays: dates.length,
       waitingDays: Object.keys(this.state.pending).length,
@@ -358,6 +369,7 @@ export class Scorekeeper {
       overall,
       conditionsMet: met.conditions,
       overallMet: met.overall,
+      overallPaired: tallyAll(paired).overall,
       errors: this.state.errors.slice(0, 5),
     };
   }

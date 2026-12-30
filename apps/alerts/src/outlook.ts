@@ -12,6 +12,7 @@ import {
   evaluatePlaces,
   type EvaluatedPlace,
 } from '../../web/src/lib/evaluate-places';
+import type { OutlookData, OutlookDay, OutlookEntry } from '../../web/src/lib/outlook-data';
 import { londonDate, type SiteData } from './check';
 
 export const OUTLOOK_DAYS = 5;
@@ -25,35 +26,7 @@ const MIN_GAP_MS = 15 * 60_000;
 /** Places scored between pauses. */
 const CHUNK = 40;
 
-/**
- * One hill's verdict: hill number, 0 Go or 1 Maybe, score 0 to 100, best hour and when that
- * part of the day is over there (Unix s). Readers leave out entries that are over.
- */
-export type OutlookEntry = [
-  hill: number,
-  verdict: 0 | 1,
-  score: number,
-  bestAt: number | null,
-  until: number,
-];
-
-export interface OutlookDay {
-  date: string;
-  day_offset: number;
-  /** Condition, then part of the day, then entries, best first. */
-  conditions: Record<string, Record<string, OutlookEntry[]>>;
-}
-
-export interface OutlookData {
-  schema_version: 1;
-  generated_at: string;
-  /** The forecasts it was worked out from. */
-  version: string;
-  labels: Record<string, string>;
-  /** How many places were scored. */
-  places: number;
-  days: OutlookDay[];
-}
+export type { OutlookData, OutlookDay, OutlookEntry };
 
 export interface OutlookOptions {
   data: () => Promise<SiteData>;
@@ -64,6 +37,8 @@ export interface OutlookOptions {
   } | null;
   /** Changes whenever the shared forecasts or the custom places do. */
   version: () => string;
+  /** Called with each new outlook. */
+  onBuilt?: (o: OutlookData) => void;
   now?: () => number;
   log?: (msg: string) => void;
 }
@@ -215,10 +190,17 @@ export class Outlook {
       version,
       labels,
       places: hills.length,
+      valleys: Object.fromEntries(
+        data.zones.flatMap((z) => {
+          const m = shared.get(z.id)?.models[0]?.groundElevationM;
+          return m === undefined ? [] : [[z.id, Math.round(m)]];
+        }),
+      ),
       days,
     };
     this.#gz = null;
     this.#at = now;
+    this.#o.onBuilt?.(this.#data);
     this.#o.log?.(
       `Outlook: ${hills.length} places, ${later ? 'today only' : `${OUTLOOK_DAYS} days`}, in ${Math.round(((this.#o.now?.() ?? Date.now()) - now) / 1000)} s`,
     );

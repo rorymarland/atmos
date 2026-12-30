@@ -4,6 +4,7 @@
  * Read from the outlook only: no scoring and no upstream calls on a request.
  */
 import { estimateDrive } from '@atmos/engine';
+import { specialness } from '../../web/src/lib/outlook-data';
 import { londonDate } from './check';
 import type { OutlookData } from './outlook';
 
@@ -110,6 +111,9 @@ export function bestNearHome(
     }
     return drives.get(n)!;
   };
+  const special = specialness(o);
+  const worth = (c: { id: string; best: BestPlace[] }) =>
+    (special[c.id] ?? 0) * (c.best[0]?.score ?? 0);
   const ids = q.conditions ?? Object.keys(o.labels);
   const conditions = ids
     .filter((id) => o.labels[id])
@@ -156,7 +160,8 @@ export function bestNearHome(
         .slice(0, q.limit);
       return { id, label: o.labels[id]!, go, maybe, best: list };
     })
-    .sort((a, b) => b.go - a.go || (b.best[0]?.score ?? 0) - (a.best[0]?.score ?? 0));
+    // Go's first, then the special ones: wave clouds over half the UK aren't news.
+    .sort((a, b) => Number(b.go > 0) - Number(a.go > 0) || worth(b) - worth(a));
 
   const when = dayWords(q.day, day.date);
   const withGo = conditions.filter((c) => c.go > 0);

@@ -282,6 +282,23 @@
       </p>
     </section>
 
+    <section id="day-out">
+      <h2>A day out</h2>
+      <p>
+        <a href="/day">Day out</a> joins first light, a walk, last light and the stars into days you could really do
+        from home: it allows for the drives between them, the walk up and down, and daylight. Rarer conditions count
+        for more, and you’re only sent up a hill when walking is a Go or Maybe there. Drives and walks are estimates.
+      </p>
+    </section>
+
+    <section id="log">
+      <h2>Did it happen?</h2>
+      <p>
+        After a day out, <a href="/log">log what you saw</a>, good or bad. Atmos keeps what it said first thing each
+        day and puts the two side by side. The log is shared by everyone using this Atmos, with no names.
+      </p>
+    </section>
+
     <section id="alerts">
       <h2>Alerts</h2>
       <p>
